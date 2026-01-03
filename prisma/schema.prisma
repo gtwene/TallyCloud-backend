@@ -1,0 +1,503 @@
+// This is your Prisma schema file for a fully configurable POS system
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER MANAGEMENT ====================
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  username  String   @unique
+  password  String
+  firstName String
+  lastName  String
+  phone     String?
+  isActive  Boolean  @default(true)
+  roleId    String
+  role      Role     @relation(fields: [roleId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  sales           Sale[]
+  createdProducts Product[]
+  inventoryLogs   InventoryLog[]
+  cashDrawerLogs  CashDrawerLog[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique // SUPER_ADMIN, ADMIN, MANAGER, CASHIER, etc.
+  description String?
+  permissions Json // Store permissions as JSON array
+  isSystem    Boolean  @default(false) // System roles cannot be deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  users User[]
+
+  @@map("roles")
+}
+
+// ==================== BUSINESS CONFIGURATION ====================
+
+model BusinessConfig {
+  id               String   @id @default(uuid())
+  businessName     String
+  businessType     String // COFFEE_SHOP, BOBA_TEA, SUPERMARKET, PHARMACY, RESTAURANT, etc.
+  email            String?
+  phone            String?
+  address          String?
+  city             String?
+  state            String?
+  country          String   @default("Ghana")
+  taxNumber        String? // TIN or VAT number
+  logo             String? // URL to logo
+  currency         String   @default("GHS")
+  timezone         String   @default("Africa/Accra")
+  dateFormat       String   @default("DD/MM/YYYY")
+  timeFormat       String   @default("12h")
+  isActive         Boolean  @default(true)
+  
+  // Business Settings
+  allowNegativeInventory Boolean @default(false)
+  lowStockAlert          Boolean @default(true)
+  lowStockThreshold      Int     @default(10)
+  enableLoyaltyProgram   Boolean @default(false)
+  enableTipping          Boolean @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("business_config")
+}
+
+// ==================== PRODUCT MANAGEMENT ====================
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  icon        String? // Icon name or URL
+  color       String? // Hex color for UI
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  parentId    String? // For subcategories
+  parent      Category? @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Category[] @relation("CategoryHierarchy")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  sku         String?  @unique
+  barcode     String?  @unique
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  
+  // Pricing
+  basePrice      Decimal  @db.Decimal(10, 2)
+  costPrice      Decimal? @db.Decimal(10, 2) // For profit calculation
+  sellingPrice   Decimal  @db.Decimal(10, 2)
+  
+  // Product Type
+  hasVariants    Boolean  @default(false)
+  trackInventory Boolean  @default(true)
+  
+  // Stock Management
+  currentStock   Int      @default(0)
+  minStock       Int      @default(0)
+  maxStock       Int?
+  reorderPoint   Int?
+  reorderQty     Int?
+  
+  // Product Attributes
+  unit           String?  // kg, liter, piece, etc.
+  weight         Decimal? @db.Decimal(10, 2)
+  
+  // Tax and Discount
+  taxable        Boolean  @default(true)
+  
+  // Status
+  isActive       Boolean  @default(true)
+  isFeatured     Boolean  @default(false)
+  
+  // Media
+  image          String?
+  images         Json? // Array of image URLs
+  
+  // Metadata
+  createdById    String
+  createdBy      User     @relation(fields: [createdById], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  variants        ProductVariant[]
+  saleItems       SaleItem[]
+  inventoryLogs   InventoryLog[]
+  productTaxRules ProductTaxRule[]
+
+  @@index([categoryId])
+  @@index([barcode])
+  @@index([sku])
+  @@map("products")
+}
+
+model ProductVariant {
+  id         String  @id @default(uuid())
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  
+  name       String // e.g., "Small", "Medium", "Large" or "Vanilla", "Chocolate"
+  sku        String? @unique
+  barcode    String? @unique
+  
+  // Pricing
+  priceAdjustment Decimal @db.Decimal(10, 2) // Price difference from base product
+  sellingPrice    Decimal @db.Decimal(10, 2)
+  
+  // Stock
+  currentStock Int     @default(0)
+  
+  // Variant Attributes
+  attributes Json // { "size": "Large", "flavor": "Vanilla" }
+  
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  saleItems SaleItem[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+// ==================== TAX MANAGEMENT ====================
+
+model TaxRule {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  taxType     String // VAT, SALES_TAX, NHIL, GETFUND, etc.
+  rate        Decimal  @db.Decimal(5, 2) // Percentage
+  isActive    Boolean  @default(true)
+  
+  // Applicability
+  applyToAll  Boolean  @default(false) // Apply to all products
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  productTaxRules ProductTaxRule[]
+  saleTaxes       SaleTax[]
+
+  @@map("tax_rules")
+}
+
+model ProductTaxRule {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  taxRuleId String
+  taxRule   TaxRule @relation(fields: [taxRuleId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, taxRuleId])
+  @@map("product_tax_rules")
+}
+
+// ==================== DISCOUNT MANAGEMENT ====================
+
+model DiscountRule {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  discountType   String // PERCENTAGE, FIXED_AMOUNT, BUY_X_GET_Y
+  discountValue  Decimal  @db.Decimal(10, 2)
+  
+  // Conditions
+  minimumPurchase Decimal? @db.Decimal(10, 2)
+  maximumDiscount Decimal? @db.Decimal(10, 2)
+  
+  // Applicability
+  applyToAll      Boolean  @default(false)
+  applicableItems Json? // Product IDs or Category IDs
+  
+  // Date Range
+  startDate       DateTime?
+  endDate         DateTime?
+  
+  // Usage Limits
+  usageLimit      Int?
+  usageCount      Int      @default(0)
+  
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  saleDiscounts SaleDiscount[]
+
+  @@map("discount_rules")
+}
+
+// ==================== PAYMENT METHODS ====================
+
+model PaymentMethod {
+  id          String   @id @default(uuid())
+  name        String   @unique // CASH, CARD, MOBILE_MONEY, BANK_TRANSFER, etc.
+  description String?
+  icon        String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  
+  // Configuration
+  requiresReference Boolean @default(false) // For mobile money, bank transfers
+  config            Json? // Store provider-specific config
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  payments Payment[]
+
+  @@map("payment_methods")
+}
+
+// ==================== SALES & TRANSACTIONS ====================
+
+model Sale {
+  id             String   @id @default(uuid())
+  receiptNumber  String   @unique
+  
+  // Amounts
+  subtotal       Decimal  @db.Decimal(10, 2)
+  taxAmount      Decimal  @db.Decimal(10, 2) @default(0)
+  discountAmount Decimal  @db.Decimal(10, 2) @default(0)
+  tipAmount      Decimal  @db.Decimal(10, 2) @default(0)
+  totalAmount    Decimal  @db.Decimal(10, 2)
+  
+  // Payment
+  paidAmount     Decimal  @db.Decimal(10, 2)
+  changeAmount   Decimal  @db.Decimal(10, 2) @default(0)
+  paymentStatus  String   @default("COMPLETED") // COMPLETED, PENDING, REFUNDED, PARTIAL
+  
+  // Customer Info (optional)
+  customerName   String?
+  customerPhone  String?
+  customerEmail  String?
+  
+  // Metadata
+  notes          String?
+  cashierId      String
+  cashier        User     @relation(fields: [cashierId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  saleItems     SaleItem[]
+  payments      Payment[]
+  saleTaxes     SaleTax[]
+  saleDiscounts SaleDiscount[]
+
+  @@index([receiptNumber])
+  @@index([cashierId])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id               String          @id @default(uuid())
+  saleId           String
+  sale             Sale            @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product         @relation(fields: [productId], references: [id])
+  productVariantId String?
+  productVariant   ProductVariant? @relation(fields: [productVariantId], references: [id])
+  
+  // Item Details
+  productName      String
+  quantity         Int
+  unitPrice        Decimal         @db.Decimal(10, 2)
+  subtotal         Decimal         @db.Decimal(10, 2)
+  taxAmount        Decimal         @db.Decimal(10, 2) @default(0)
+  discountAmount   Decimal         @db.Decimal(10, 2) @default(0)
+  totalAmount      Decimal         @db.Decimal(10, 2)
+  
+  createdAt        DateTime        @default(now())
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  saleId          String
+  sale            Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  paymentMethodId String
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  
+  amount          Decimal       @db.Decimal(10, 2)
+  reference       String? // Mobile money reference, card transaction ID, etc.
+  notes           String?
+  
+  createdAt       DateTime      @default(now())
+
+  @@index([saleId])
+  @@map("payments")
+}
+
+model SaleTax {
+  id        String  @id @default(uuid())
+  saleId    String
+  sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  taxRuleId String
+  taxRule   TaxRule @relation(fields: [taxRuleId], references: [id])
+  
+  taxName   String
+  taxRate   Decimal @db.Decimal(5, 2)
+  taxAmount Decimal @db.Decimal(10, 2)
+
+  @@index([saleId])
+  @@map("sale_taxes")
+}
+
+model SaleDiscount {
+  id             String       @id @default(uuid())
+  saleId         String
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  discountRuleId String?
+  discountRule   DiscountRule? @relation(fields: [discountRuleId], references: [id])
+  
+  discountName   String
+  discountType   String
+  discountValue  Decimal      @db.Decimal(10, 2)
+  discountAmount Decimal      @db.Decimal(10, 2)
+
+  @@index([saleId])
+  @@map("sale_discounts")
+}
+
+// ==================== INVENTORY MANAGEMENT ====================
+
+model InventoryLog {
+  id            String   @id @default(uuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  
+  actionType    String // STOCK_IN, STOCK_OUT, ADJUSTMENT, DAMAGED, EXPIRED, RETURNED
+  quantity      Int
+  previousStock Int
+  newStock      Int
+  
+  reason        String?
+  notes         String?
+  
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  createdAt     DateTime @default(now())
+
+  @@index([productId])
+  @@index([createdAt])
+  @@map("inventory_logs")
+}
+
+// ==================== CASH DRAWER MANAGEMENT ====================
+
+model CashDrawerLog {
+  id            String   @id @default(uuid())
+  actionType    String // OPEN, CLOSE, CASH_IN, CASH_OUT
+  
+  openingAmount Decimal? @db.Decimal(10, 2)
+  closingAmount Decimal? @db.Decimal(10, 2)
+  expectedAmount Decimal? @db.Decimal(10, 2)
+  actualAmount  Decimal? @db.Decimal(10, 2)
+  variance      Decimal? @db.Decimal(10, 2)
+  
+  amount        Decimal? @db.Decimal(10, 2) // For CASH_IN, CASH_OUT
+  reason        String?
+  notes         String?
+  
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("cash_drawer_logs")
+}
+
+// ==================== RECEIPT TEMPLATES ====================
+
+model ReceiptTemplate {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  isDefault   Boolean  @default(false)
+  
+  // Header
+  showLogo    Boolean  @default(true)
+  showBusinessName Boolean @default(true)
+  showAddress Boolean  @default(true)
+  showContact Boolean  @default(true)
+  headerText  String?
+  
+  // Body
+  showBarcode Boolean  @default(false)
+  showItemDetails Boolean @default(true)
+  showTaxBreakdown Boolean @default(true)
+  
+  // Footer
+  footerText  String?
+  showThankYou Boolean @default(true)
+  
+  // Paper Size
+  paperSize   String   @default("80mm") // 80mm, 58mm
+  
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("receipt_templates")
+}
+
+// ==================== CUSTOMER MANAGEMENT (OPTIONAL) ====================
+
+model Customer {
+  id          String   @id @default(uuid())
+  name        String
+  email       String?  @unique
+  phone       String?  @unique
+  address     String?
+  
+  // Loyalty
+  loyaltyPoints Int    @default(0)
+  totalSpent    Decimal @db.Decimal(10, 2) @default(0)
+  visitCount    Int     @default(0)
+  
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("customers")
+}
