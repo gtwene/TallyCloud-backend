@@ -15,11 +15,11 @@ router.use(authenticate);
 /**
  * @route   GET /api/v1/sales/summary/stats
  * @desc    Get sales summary/statistics
- * @access  Private (SUPER_ADMIN, ADMIN, MANAGER)
+ * @access  Private (SUPER_ADMIN, ADMIN, MANAGER, CASHIER)
  */
 router.get(
   '/summary/stats',
-  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'),
+  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'),
   saleController.getSalesSummary
 );
 
@@ -38,11 +38,11 @@ router.post(
 /**
  * @route   GET /api/v1/sales
  * @desc    Get all sales with filters
- * @access  Private (SUPER_ADMIN, ADMIN, MANAGER)
+ * @access  Private (SUPER_ADMIN, ADMIN, MANAGER, CASHIER)
  */
 router.get(
   '/',
-  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'),
+  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'),
   getSalesQueryValidator,
   validate,
   saleController.getAllSales

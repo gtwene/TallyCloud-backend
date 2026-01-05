@@ -25,15 +25,34 @@ class SaleController {
     try {
       const { page, limit, startDate, endDate, cashierId, paymentStatus, search } = req.query;
       
-      const result = await saleService.getAllSales({
+      // Prepare filters
+      const filters = {
         page,
         limit,
         startDate,
         endDate,
-        cashierId,
         paymentStatus,
         search
-      });
+      };
+
+      // DEBUG: Log user info
+      console.log('🔍 GET SALES - User:', req.user.username, 'Role:', req.user.role.name, 'ID:', req.user.id);
+
+      // If user is CASHIER, force filter to show only their sales
+      if (req.user.role.name === 'CASHIER') {
+        filters.cashierId = req.user.id;
+        console.log('✅ CASHIER detected - Filtering by cashierId:', filters.cashierId);
+      } else if (cashierId) {
+        // For other roles, respect the cashierId filter if provided
+        filters.cashierId = cashierId;
+        console.log('✅ Non-CASHIER - Using provided cashierId:', cashierId);
+      }
+
+      console.log('📊 Final filters:', JSON.stringify(filters, null, 2));
+      
+      const result = await saleService.getAllSales(filters);
+
+      console.log('📈 Sales found:', result.sales?.length || 0, 'Total:', result.pagination?.total || 0);
       
       return successResponse(res, 200, 'Sales retrieved successfully', result);
     } catch (error) {
@@ -65,11 +84,30 @@ class SaleController {
     try {
       const { startDate, endDate, cashierId } = req.query;
       
-      const summary = await saleService.getSalesSummary({
+      // Prepare filters
+      const filters = {
         startDate,
-        endDate,
-        cashierId
-      });
+        endDate
+      };
+
+      // DEBUG: Log user info
+      console.log('🔍 GET SUMMARY - User:', req.user.username, 'Role:', req.user.role.name, 'ID:', req.user.id);
+
+      // If user is CASHIER, force filter to show only their sales
+      if (req.user.role.name === 'CASHIER') {
+        filters.cashierId = req.user.id;
+        console.log('✅ CASHIER detected - Filtering summary by cashierId:', filters.cashierId);
+      } else if (cashierId) {
+        // For other roles, respect the cashierId filter if provided
+        filters.cashierId = cashierId;
+        console.log('✅ Non-CASHIER - Using provided cashierId:', cashierId);
+      }
+
+      console.log('📊 Summary filters:', JSON.stringify(filters, null, 2));
+      
+      const summary = await saleService.getSalesSummary(filters);
+
+      console.log('📈 Summary result:', JSON.stringify(summary, null, 2));
       
       return successResponse(res, 200, 'Sales summary retrieved successfully', { summary });
     } catch (error) {

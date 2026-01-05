@@ -328,7 +328,10 @@ class SaleService {
       search = ''
     } = filters;
 
-    const skip = (page - 1) * limit;
+    // Convert to integers
+    const pageNum = parseInt(page, 10);
+    const limitNum = parseInt(limit, 10);
+    const skip = (pageNum - 1) * limitNum;
 
     // Build where clause
     const where = {};
@@ -363,7 +366,7 @@ class SaleService {
       prisma.sale.findMany({
         where,
         skip,
-        take: limit,
+        take: limitNum,
         orderBy: { createdAt: 'desc' },
         include: {
           cashier: {
@@ -403,10 +406,10 @@ class SaleService {
     return {
       sales,
       pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
+        page: pageNum,
+        limit: limitNum,
         total,
-        totalPages: Math.ceil(total / limit)
+        pages: Math.ceil(total / limitNum)
       }
     };
   }

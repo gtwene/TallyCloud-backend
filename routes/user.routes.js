@@ -91,4 +91,14 @@ router.patch(
   userController.toggleUserStatus
 );
 
+/**
+ * @route   PATCH /api/v1/users/:id/change-password
+ * @desc    Change user password
+ * @access  Private (Authenticated user - own password only)
+ */
+router.patch(
+  '/:id/change-password',
+  userController.changePassword
+);
+
 module.exports = router;

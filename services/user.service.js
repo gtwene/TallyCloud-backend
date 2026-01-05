@@ -89,7 +89,10 @@ class UserService {
       isActive = null
     } = filters;
 
-    const skip = (page - 1) * limit;
+    // Convert to integers
+    const pageNum = parseInt(page, 10);
+    const limitNum = parseInt(limit, 10);
+    const skip = (pageNum - 1) * limitNum;
 
     // Build where clause
     const where = {};
@@ -118,7 +121,7 @@ class UserService {
       prisma.user.findMany({
         where,
         skip,
-        take: limit,
+        take: limitNum,
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
@@ -145,10 +148,10 @@ class UserService {
     return {
       users,
       pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
+        page: pageNum,
+        limit: limitNum,
         total,
-        totalPages: Math.ceil(total / limit)
+        pages: Math.ceil(total / limitNum)
       }
     };
   }
@@ -369,6 +372,44 @@ class UserService {
     });
 
     return updatedUser;
+  }
+
+  /**
+   * Change user password
+   * @param {String} userId - User ID
+   * @param {String} currentPassword - Current password
+   * @param {String} newPassword - New password
+   * @returns {Object} Success message
+   */
+  async changePassword(userId, currentPassword, newPassword) {
+    const bcrypt = require('bcryptjs');
+    
+    // Get user with password
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, password: true }
+    });
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    // Verify current password
+    const isValidPassword = await bcrypt.compare(currentPassword, user.password);
+    if (!isValidPassword) {
+      throw new Error('Current password is incorrect');
+    }
+
+    // Hash new password
+    const hashedPassword = await hashPassword(newPassword);
+
+    // Update password
+    await prisma.user.update({
+      where: { id: userId },
+      data: { password: hashedPassword }
+    });
+
+    return { message: 'Password changed successfully' };
   }
 }
 

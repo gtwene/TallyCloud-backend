@@ -26,7 +26,23 @@ class RoleController {
       const { page = 1, limit = 10 } = req.query;
       const result = await roleService.getAllRoles(parseInt(page), parseInt(limit));
       
-      return successResponse(res, 200, 'Roles retrieved successfully', result);
+      // If user is ADMIN, filter out SUPER_ADMIN role
+      let filteredRoles = result.roles;
+      let filteredTotal = result.pagination.total;
+
+      if (req.user.role.name === 'ADMIN') {
+        filteredRoles = result.roles.filter(role => role.name !== 'SUPER_ADMIN');
+        filteredTotal = filteredRoles.length;
+      }
+
+      return successResponse(res, 200, 'Roles retrieved successfully', {
+        roles: filteredRoles,
+        pagination: {
+          ...result.pagination,
+          total: filteredTotal,
+          pages: Math.ceil(filteredTotal / result.pagination.limit)
+        }
+      });
     } catch (error) {
       console.error('Get roles error:', error);
       return errorResponse(res, 500, error.message);
