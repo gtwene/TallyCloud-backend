@@ -53,11 +53,11 @@ router.get('/', businessController.getBusinessConfig);
 /**
  * @route   PUT /api/v1/business
  * @desc    Update business configuration
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN and ADMIN)
  */
 router.put(
   '/',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   updateBusinessConfigValidator,
   validate,
   businessController.updateBusinessConfig

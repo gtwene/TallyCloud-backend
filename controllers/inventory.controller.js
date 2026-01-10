@@ -92,6 +92,27 @@ class InventoryController {
       return errorResponse(res, 500, error.message);
     }
   }
+
+  /**
+   * Bulk stock-in from invoice extraction
+   * POST /api/v1/inventory/bulk-stock-in
+   */
+  async bulkStockIn(req, res) {
+    try {
+      const { items } = req.body;
+
+      if (!items || !Array.isArray(items) || items.length === 0) {
+        return errorResponse(res, 400, 'Items array is required');
+      }
+
+      const result = await inventoryService.bulkStockInFromInvoice(items, req.user.id);
+
+      return successResponse(res, 200, 'Stock updated successfully', result);
+    } catch (error) {
+      console.error('Bulk stock-in error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
 }
 
 module.exports = new InventoryController();

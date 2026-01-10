@@ -70,11 +70,21 @@ const updateBusinessConfigValidator = [
     .isLength({ max: 50 })
     .withMessage('Tax number must not exceed 50 characters'),
   
-  body('logo')
+
+body('logo')
     .optional()
     .trim()
-    .isURL()
-    .withMessage('Logo must be a valid URL'),
+    .custom((value) => {
+      // Accept URL or base64 data URL
+      if (value.startsWith('data:image/')) {
+        return true; // base64 image
+      }
+      if (value.startsWith('http://') || value.startsWith('https://')) {
+        return true; // URL
+      }
+      throw new Error('Logo must be a valid URL or base64 image');
+    })
+    .withMessage('Logo must be a valid URL or base64 image'),
   
   body('currency')
     .optional()
@@ -122,6 +132,62 @@ const updateBusinessConfigValidator = [
     .isBoolean()
     .withMessage('enableTipping must be a boolean'),
   
+  // Tax Settings
+  body('enableTax')
+    .optional()
+    .isBoolean()
+    .withMessage('enableTax must be a boolean'),
+  
+  body('taxName')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Tax name must not exceed 100 characters'),
+  
+  body('taxRate')
+    .optional()
+    .isFloat({ min: 0, max: 100 })
+    .withMessage('Tax rate must be between 0 and 100'),
+  
+  body('taxRegistrationNumber')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Tax registration number must not exceed 100 characters'),
+  
+  body('includeTaxInPrice')
+    .optional()
+    .isBoolean()
+    .withMessage('includeTaxInPrice must be a boolean'),
+  
+  // Receipt Settings
+  body('receiptHeader')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Receipt header must not exceed 500 characters'),
+  
+  body('receiptFooter')
+    .optional()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Receipt footer must not exceed 500 characters'),
+  
+  body('showLogoOnReceipt')
+    .optional()
+    .isBoolean()
+    .withMessage('showLogoOnReceipt must be a boolean'),
+  
+  body('showBarcodeOnReceipt')
+    .optional()
+    .isBoolean()
+    .withMessage('showBarcodeOnReceipt must be a boolean'),
+  
+  body('autoPrintReceipt')
+    .optional()
+    .isBoolean()
+    .withMessage('autoPrintReceipt must be a boolean'),
+  
   body('isActive')
     .optional()
     .isBoolean()
@@ -131,3 +197,7 @@ const updateBusinessConfigValidator = [
 module.exports = {
   updateBusinessConfigValidator
 };
+
+
+
+

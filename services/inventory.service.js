@@ -346,6 +346,143 @@ class InventoryService {
       }
     };
   }
+
+  /**
+   * Bulk stock-in from invoice extraction
+   * @param {Array} items - Array of invoice items
+   * @param {String} userId - User ID
+   * @returns {Object} Results with created/updated/errors
+   */
+  async bulkStockInFromInvoice(items, userId) {
+    const results = {
+      updated: [],
+      created: [],
+      errors: []
+    };
+
+    // Get or create "Uncategorized" category
+    let defaultCategory = await prisma.category.findFirst({
+      where: { name: 'Uncategorized' }
+    });
+
+    if (!defaultCategory) {
+      defaultCategory = await prisma.category.create({
+        data: {
+          name: 'Uncategorized',
+          description: 'Products from invoice extraction',
+          isActive: true
+        }
+      });
+    }
+
+    for (const item of items) {
+      try {
+        // Find product by name (case-insensitive search using LIKE for MySQL)
+        const products = await prisma.$queryRaw`
+          SELECT * FROM products 
+          WHERE LOWER(name) = LOWER(${item.name})
+          LIMIT 1
+        `;
+        
+        const product = products.length > 0 ? products[0] : null;
+
+        if (product) {
+          // ✅ Product exists - update stock
+          const previousStock = product.currentStock;
+          const newStock = previousStock + item.quantity;
+
+          // Update in transaction
+          await prisma.$transaction(async (tx) => {
+            // Update product stock and cost price
+            await tx.product.update({
+              where: { id: product.id },
+              data: { 
+                currentStock: newStock,
+                costPrice: item.price // Update cost price from invoice
+              }
+            });
+
+            // Create inventory log
+            await tx.inventoryLog.create({
+              data: {
+                productId: product.id,
+                actionType: 'STOCK_IN',
+                quantity: item.quantity,
+                previousStock,
+                newStock,
+                reason: 'Invoice extraction - existing product',
+                notes: `Stock added from invoice: ${item.name} @ GHS ${item.price} each`,
+                userId
+              }
+            });
+          });
+
+          results.updated.push({
+            productId: product.id,
+            name: item.name,
+            quantity: item.quantity,
+            price: item.price,
+            action: 'updated'
+          });
+        } else {
+          // ✅ Product doesn't exist - create new product
+          const newProduct = await prisma.$transaction(async (tx) => {
+            // Create the product
+            const createdProduct = await tx.product.create({
+              data: {
+                name: item.name,
+                sku: item.sku || `INV-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+                categoryId: defaultCategory.id,
+                basePrice: item.price,
+                costPrice: item.price,
+                sellingPrice: parseFloat((item.price * 1.2).toFixed(2)), // 20% markup
+                currentStock: item.quantity,
+                minStock: 5, // Default minimum stock
+                trackInventory: true,
+                taxable: true,
+                isActive: true,
+                createdById: userId
+              }
+            });
+
+            // Create inventory log for new product
+            await tx.inventoryLog.create({
+              data: {
+                productId: createdProduct.id,
+                actionType: 'STOCK_IN',
+                quantity: item.quantity,
+                previousStock: 0,
+                newStock: item.quantity,
+                reason: 'Invoice extraction - new product',
+                notes: `New product created from invoice: ${item.name} @ GHS ${item.price} each. Selling price set to GHS ${createdProduct.sellingPrice} (20% markup)`,
+                userId
+              }
+            });
+
+            return createdProduct;
+          });
+
+          results.created.push({
+            productId: newProduct.id,
+            name: item.name,
+            sku: newProduct.sku,
+            quantity: item.quantity,
+            costPrice: item.price,
+            sellingPrice: newProduct.sellingPrice,
+            action: 'created'
+          });
+        }
+      } catch (error) {
+        console.error(`Error processing item ${item.name}:`, error);
+        results.errors.push({
+          name: item.name,
+          error: error.message
+        });
+      }
+    }
+
+    return results;
+  }
 }
 
 module.exports = new InventoryService();

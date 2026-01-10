@@ -51,6 +51,36 @@ model Role {
 
 // ==================== BUSINESS CONFIGURATION ====================
 
+// model BusinessConfig {
+//   id               String   @id @default(uuid())
+//   businessName     String
+//   businessType     String // COFFEE_SHOP, BOBA_TEA, SUPERMARKET, PHARMACY, RESTAURANT, etc.
+//   email            String?
+//   phone            String?
+//   address          String?
+//   city             String?
+//   state            String?
+//   country          String   @default("Ghana")
+//   taxNumber        String? // TIN or VAT number
+//   logo             String? // URL to logo
+//   currency         String   @default("GHS")
+//   timezone         String   @default("Africa/Accra")
+//   dateFormat       String   @default("DD/MM/YYYY")
+//   timeFormat       String   @default("12h")
+//   isActive         Boolean  @default(true)
+  
+//   // Business Settings
+//   allowNegativeInventory Boolean @default(false)
+//   lowStockAlert          Boolean @default(true)
+//   lowStockThreshold      Int     @default(10)
+//   enableLoyaltyProgram   Boolean @default(false)
+//   enableTipping          Boolean @default(false)
+  
+//   createdAt DateTime @default(now())
+//   updatedAt DateTime @updatedAt
+
+//   @@map("business_config")
+// }
 model BusinessConfig {
   id               String   @id @default(uuid())
   businessName     String
@@ -75,6 +105,20 @@ model BusinessConfig {
   lowStockThreshold      Int     @default(10)
   enableLoyaltyProgram   Boolean @default(false)
   enableTipping          Boolean @default(false)
+  
+  // Tax Settings
+  enableTax              Boolean @default(false)
+  taxName                String? // e.g., "VAT", "Sales Tax"
+  taxRate                Decimal? @db.Decimal(5, 2) // Tax percentage
+  taxRegistrationNumber  String? // Tax registration/TIN
+  includeTaxInPrice      Boolean @default(false)
+  
+  // Receipt Settings
+  receiptHeader          String? // Custom header text
+  receiptFooter          String? // Custom footer text (e.g., "Thank you for your business!")
+  showLogoOnReceipt      Boolean @default(true)
+  showBarcodeOnReceipt   Boolean @default(false)
+  autoPrintReceipt       Boolean @default(false)
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

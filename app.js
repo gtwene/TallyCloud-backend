@@ -11,26 +11,22 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // CORS configuration
-// const allowedOrigins = process.env.ALLOWED_ORIGINS 
-//   ? process.env.ALLOWED_ORIGINS.split(',') 
-//   : ['http://localhost:3000', 'http://localhost:3001'];
-
-// app.use(cors({
-//   origin: function (origin, callback) {
-//     // Allow requests with no origin (like mobile apps or curl requests)
-//     if (!origin) return callback(null, true);
-    
-//     if (allowedOrigins.indexOf(origin) === -1) {
-//       const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
-//       return callback(new Error(msg), false);
-//     }
-//     return callback(null, true);
-//   },
-//   credentials: true
-// }));
+const allowedOrigins = process.env.ALLOWED_ORIGINS 
+  ? process.env.ALLOWED_ORIGINS.split(',') 
+  : ['http://localhost:3000'];
 
 app.use(cors({
-  origin: '*',
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+    
+    if (allowedOrigins.indexOf(origin) === -1) {
+      const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
+      return callback(new Error(msg), false);
+    }
+    return callback(null, true);
+  },
+  credentials: true
 }));
 
 // Logging
@@ -62,6 +58,10 @@ const paymentMethodRoutes = require('./routes/paymentMethod.routes');
 const saleRoutes = require('./routes/sale.routes');
 const inventoryRoutes = require('./routes/inventory.routes');
 const cashDrawerRoutes = require('./routes/cashDrawer.routes');
+const recommendationRoutes = require('./routes/recommendation.routes');
+const analyticsRoutes = require('./routes/analytics.routes');
+const invoiceRoutes = require('./routes/invoice.routes');
+// const debugRoutes = require('./routes/debug.routes'); // COMMENTED OUT
 
 // API routes
 app.use('/api/v1/auth', authRoutes);
@@ -75,6 +75,10 @@ app.use('/api/v1/payment-methods', paymentMethodRoutes);
 app.use('/api/v1/sales', saleRoutes);
 app.use('/api/v1/inventory', inventoryRoutes);
 app.use('/api/v1/cash-drawer', cashDrawerRoutes);
+app.use('/api/v1/recommendations', recommendationRoutes);
+app.use('/api/v1/analytics', analyticsRoutes);
+app.use('/api/v1/invoices', invoiceRoutes);
+// app.use('/api/v1/debug', debugRoutes); // COMMENTED OUT
 
 // ==================== ERROR HANDLING ====================
 

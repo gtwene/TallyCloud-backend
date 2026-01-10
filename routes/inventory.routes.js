@@ -25,6 +25,17 @@ router.post(
 );
 
 /**
+ * @route   POST /api/v1/inventory/bulk-stock-in
+ * @desc    Bulk stock-in from invoice extraction
+ * @access  Private (SUPER_ADMIN, ADMIN, MANAGER)
+ */
+router.post(
+  '/bulk-stock-in',
+  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'),
+  inventoryController.bulkStockIn
+);
+
+/**
  * @route   GET /api/v1/inventory/logs
  * @desc    Get inventory logs with filters
  * @access  Private (SUPER_ADMIN, ADMIN, MANAGER)
