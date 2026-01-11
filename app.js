@@ -15,9 +15,11 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 //   ? process.env.ALLOWED_ORIGINS.split(',') 
 //   : ['http://localhost:3000'];
 
-  app.use(cors({
-  origin: true,   // allow ALL origins
-  credentials: true
+app.use(cors({
+  origin: true,            // allow ALL origins
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
 // app.use(cors({
