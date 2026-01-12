@@ -68,6 +68,7 @@ const cashDrawerRoutes = require('./routes/cashDrawer.routes');
 const recommendationRoutes = require('./routes/recommendation.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
 const invoiceRoutes = require('./routes/invoice.routes');
+const aiRoutes = require('./routes/ai.routes');
 // const debugRoutes = require('./routes/debug.routes'); // COMMENTED OUT
 
 // API routes
@@ -85,6 +86,7 @@ app.use('/api/v1/cash-drawer', cashDrawerRoutes);
 app.use('/api/v1/recommendations', recommendationRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/invoices', invoiceRoutes);
+app.use('/api/v1/ai', aiRoutes);
 // app.use('/api/v1/debug', debugRoutes); // COMMENTED OUT
 
 // ==================== ERROR HANDLING ====================
