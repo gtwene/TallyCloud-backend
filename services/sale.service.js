@@ -185,7 +185,7 @@ class SaleService {
     // Generate receipt number
     const receiptNumber = await this.generateReceiptNumber();
 
-    // Create sale with transaction
+    // Create sale with transaction (increased timeout for inventory logging)
     const sale = await prisma.$transaction(async (tx) => {
       // Create sale
       const newSale = await tx.sale.create({
@@ -207,78 +207,104 @@ class SaleService {
         }
       });
 
-      // Create sale items
+      // Batch fetch all products at once for performance
+      const productIds = totals.itemsWithTax.map(item => item.productId);
+      const products = await tx.product.findMany({
+        where: { id: { in: productIds } }
+      });
+      const productMap = products.reduce((acc, p) => {
+        acc[p.id] = p;
+        return acc;
+      }, {});
+
+      // Prepare batch data
+      const saleItemsData = [];
+      const inventoryLogsData = [];
+      const saleTaxesData = [];
+      const stockUpdates = [];
+
+      // Process all items
       for (const item of totals.itemsWithTax) {
-        const product = await tx.product.findUnique({
-          where: { id: item.productId }
+        const product = productMap[item.productId];
+
+        // Prepare sale item data
+        saleItemsData.push({
+          saleId: newSale.id,
+          productId: item.productId,
+          productVariantId: item.productVariantId || null,
+          productName: product.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          subtotal: item.subtotal,
+          taxAmount: item.taxAmount,
+          discountAmount: 0,
+          totalAmount: item.totalAmount
         });
 
-        await tx.saleItem.create({
-          data: {
-            saleId: newSale.id,
-            productId: item.productId,
-            productVariantId: item.productVariantId || null,
-            productName: product.name,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            subtotal: item.subtotal,
-            taxAmount: item.taxAmount,
-            discountAmount: 0, // Per-item discount can be added later
-            totalAmount: item.totalAmount
-          }
-        });
-
-        // Update stock
+        // Prepare stock update
         if (product.trackInventory) {
-          if (item.productVariantId) {
-            await tx.productVariant.update({
-              where: { id: item.productVariantId },
-              data: {
-                currentStock: {
-                  decrement: item.quantity
-                }
-              }
-            });
-          } else {
-            await tx.product.update({
-              where: { id: item.productId },
-              data: {
-                currentStock: {
-                  decrement: item.quantity
-                }
-              }
-            });
-          }
+          stockUpdates.push({
+            id: item.productId,
+            quantity: item.quantity,
+            currentStock: product.currentStock
+          });
 
-          // Log inventory change
-          await tx.inventoryLog.create({
-            data: {
-              productId: item.productId,
-              actionType: 'STOCK_OUT',
-              quantity: item.quantity,
-              previousStock: product.currentStock,
-              newStock: product.currentStock - item.quantity,
-              reason: `Sale: ${receiptNumber}`,
-              userId: cashierId
-            }
+          // Prepare inventory log data
+          inventoryLogsData.push({
+            productId: item.productId,
+            actionType: 'STOCK_OUT',
+            quantity: item.quantity,
+            previousStock: product.currentStock,
+            newStock: product.currentStock - item.quantity,
+            reason: `Sale: ${receiptNumber}`,
+            userId: cashierId
           });
         }
 
-        // Create sale taxes
+        // Prepare sale taxes data
         for (const tax of item.taxes) {
-          await tx.saleTax.create({
-            data: {
-              saleId: newSale.id,
-              taxRuleId: tax.taxRuleId,
-              taxName: tax.taxName,
-              taxRate: tax.taxRate,
-              taxAmount: tax.taxAmount
-            }
+          saleTaxesData.push({
+            saleId: newSale.id,
+            taxRuleId: tax.taxRuleId,
+            taxName: tax.taxName,
+            taxRate: tax.taxRate,
+            taxAmount: tax.taxAmount
           });
         }
       }
 
-      // Create payments
+      // Batch create sale items
+      await tx.saleItem.createMany({
+        data: saleItemsData
+      });
+
+      // Batch update stock
+      for (const update of stockUpdates) {
+        await tx.product.update({
+          where: { id: update.id },
+          data: {
+            currentStock: {
+              decrement: update.quantity
+            }
+          }
+        });
+      }
+
+      // Batch create inventory logs
+      if (inventoryLogsData.length > 0) {
+        await tx.inventoryLog.createMany({
+          data: inventoryLogsData
+        });
+      }
+
+      // Batch create sale taxes
+      if (saleTaxesData.length > 0) {
+        await tx.saleTax.createMany({
+          data: saleTaxesData
+        });
+      }
+
+      // Create payments (already optimized - no change needed)
       for (const payment of payments) {
         await tx.payment.create({
           data: {
@@ -306,6 +332,8 @@ class SaleService {
       }
 
       return newSale;
+    }, {
+      timeout: 10000 // 10 seconds timeout (optimized with batch operations)
     });
 
     // Fetch complete sale with relations

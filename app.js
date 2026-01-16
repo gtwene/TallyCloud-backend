@@ -69,6 +69,8 @@ const recommendationRoutes = require('./routes/recommendation.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
 const invoiceRoutes = require('./routes/invoice.routes');
 const aiRoutes = require('./routes/ai.routes');
+const locationRoutes = require('./routes/location.routes');
+const stockTransferRoutes = require('./routes/stock-transfer.routes');
 // const debugRoutes = require('./routes/debug.routes'); // COMMENTED OUT
 
 // API routes
@@ -87,6 +89,9 @@ app.use('/api/v1/recommendations', recommendationRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/invoices', invoiceRoutes);
 app.use('/api/v1/ai', aiRoutes);
+app.use('/api/v1/locations', locationRoutes);
+app.use('/api/v1/stock-transfers', stockTransferRoutes);
+
 // app.use('/api/v1/debug', debugRoutes); // COMMENTED OUT
 
 // ==================== ERROR HANDLING ====================

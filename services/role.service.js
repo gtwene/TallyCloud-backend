@@ -1,11 +1,32 @@
 const prisma = require('../config/database');
 
+function parsePermissions(value) {
+  if (!value) return [];
+
+  // Already an array
+  if (Array.isArray(value)) return value;
+
+  // Try JSON first
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed;
+  } catch (_) {}
+
+  // Fallback: CSV or single value
+  return String(value)
+    .split(',')
+    .map(p => p.trim())
+    .filter(Boolean);
+}
+
+
 class RoleService {
   /**
    * Create a new role
    * @param {Object} roleData - Role data
    * @returns {Object} Created role
    */
+  
   async createRole(roleData) {
     const { name, description, permissions } = roleData;
 
@@ -18,17 +39,27 @@ class RoleService {
       throw new Error('Role name already exists');
     }
 
+    // Convert permissions array to JSON string for storage
+    const permissionsJson = Array.isArray(permissions) 
+      ? JSON.stringify(permissions) 
+      : permissions;
+
     // Create role
     const role = await prisma.role.create({
       data: {
         name,
         description,
-        permissions,
+        permissions: permissionsJson,
         isSystem: false
       }
     });
 
-    return role;
+    // Parse permissions back to array for response
+    return {
+      ...role,
+      // permissions: JSON.parse(role.permissions)
+      permissions: parsePermissions(role.permissions)
+    };
   }
 
   /**
@@ -54,8 +85,15 @@ class RoleService {
       prisma.role.count()
     ]);
 
+    // Parse permissions JSON string to array for each role
+    const rolesWithParsedPermissions = roles.map(role => ({
+      ...role,
+      // permissions: role.permissions ? JSON.parse(role.permissions) : []
+      permissions: role.permissions ? parsePermissions(role.permissions) : []
+    }));
+
     return {
-      roles,
+      roles: rolesWithParsedPermissions,
       pagination: {
         page,
         limit,
@@ -84,7 +122,12 @@ class RoleService {
       throw new Error('Role not found');
     }
 
-    return role;
+    // Parse permissions JSON to array
+    return {
+      ...role,
+      // permissions: role.permissions ? JSON.parse(role.permissions) : []
+      permissions: role.permissions ? parsePermissions(role.permissions) : []
+    };
   }
 
   /**
@@ -119,13 +162,24 @@ class RoleService {
       }
     }
 
+    // Convert permissions array to JSON string if provided
+    const dataToUpdate = { ...updateData };
+    if (updateData.permissions && Array.isArray(updateData.permissions)) {
+      dataToUpdate.permissions = JSON.stringify(updateData.permissions);
+    }
+
     // Update role
     const updatedRole = await prisma.role.update({
       where: { id: roleId },
-      data: updateData
+      data: dataToUpdate
     });
 
-    return updatedRole;
+    // Parse permissions back to array for response
+    return {
+      ...updatedRole,
+      // permissions: updatedRole.permissions ? JSON.parse(updatedRole.permissions) : []
+      permissions: updatedRole.permissions ? parsePermissions(updatedRole.permissions) : []
+    };
   }
 
   /**
