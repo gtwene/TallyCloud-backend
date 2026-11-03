@@ -174,6 +174,13 @@ class PaymentMethodService {
         }
       },
       {
+        name: 'BOLT',
+        description: 'Bolt / Bolt Food',
+        icon: '⚡',
+        requiresReference: false,
+        config: {}
+      },
+      {
         name: 'BANK_TRANSFER',
         description: 'Bank transfer',
         icon: '🏦',

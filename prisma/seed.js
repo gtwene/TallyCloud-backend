@@ -149,28 +149,40 @@ async function main() {
       {
         name: 'CASH',
         description: 'Cash payment',
+        icon: '💵',
         isActive: true,
         sortOrder: 1
       },
       {
-        name: 'CARD',
-        description: 'Card payment (Debit/Credit)',
+        name: 'MOBILE_MONEY',
+        description: 'Mobile money payment',
+        icon: '📱',
+        requiresReference: true,
         isActive: true,
         sortOrder: 2
       },
       {
-        name: 'MOBILE_MONEY',
-        description: 'Mobile money payment',
-        requiresReference: true,
+        name: 'BOLT',
+        description: 'Bolt / Bolt Food',
+        icon: '⚡',
+        requiresReference: false,
         isActive: true,
         sortOrder: 3
       },
       {
+        name: 'CARD',
+        description: 'Card payment (Debit/Credit)',
+        icon: '💳',
+        isActive: false,
+        sortOrder: 4
+      },
+      {
         name: 'BANK_TRANSFER',
         description: 'Bank transfer',
+        icon: '🏦',
         requiresReference: true,
-        isActive: true,
-        sortOrder: 4
+        isActive: false,
+        sortOrder: 5
       }
     ],
     skipDuplicates: true
