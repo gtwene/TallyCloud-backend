@@ -174,13 +174,22 @@ class SaleService {
     // Calculate totals
     const totals = await this.calculateSaleTotals(items, manualDiscount, tipAmount);
 
-    // Validate payment amount
-    const totalPaid = payments.reduce((sum, p) => sum + parseFloat(p.amount), 0);
+    // Validate payment amount & debt handling
+    const totalPaid = payments.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
+    const isCredit = Boolean(saleData.isCredit || totalPaid < totals.totalAmount);
+
     if (totalPaid < totals.totalAmount) {
-      throw new Error(`Insufficient payment. Required: ${totals.totalAmount}, Received: ${totalPaid}`);
+      if (!customerName && !customerPhone) {
+        throw new Error(
+          `Insufficient payment. Total required: ${totals.totalAmount}, received: ${totalPaid}. Customer name or phone is required to record a credit/debt balance.`
+        );
+      }
     }
 
-    const changeAmount = totalPaid - totals.totalAmount;
+    const changeAmount = totalPaid > totals.totalAmount ? totalPaid - totals.totalAmount : 0;
+    const paymentStatus = totalPaid >= totals.totalAmount
+      ? 'COMPLETED'
+      : (totalPaid <= 0 ? 'PENDING' : 'PARTIAL');
 
     // Generate receipt number
     const receiptNumber = await this.generateReceiptNumber();
@@ -196,9 +205,9 @@ class SaleService {
           discountAmount: totals.discountAmount,
           tipAmount: totals.tipAmount,
           totalAmount: totals.totalAmount,
-          paidAmount: totalPaid,
+          paidAmount: Math.min(totalPaid, totals.totalAmount),
           changeAmount: changeAmount,
-          paymentStatus: 'COMPLETED',
+          paymentStatus: paymentStatus,
           customerName,
           customerPhone,
           customerEmail,
@@ -304,17 +313,19 @@ class SaleService {
         });
       }
 
-      // Create payments (already optimized - no change needed)
+      // Create payments (filter out zero-amount initial credit placeholders)
       for (const payment of payments) {
-        await tx.payment.create({
-          data: {
-            saleId: newSale.id,
-            paymentMethodId: payment.paymentMethodId,
-            amount: payment.amount,
-            reference: payment.reference || null,
-            notes: payment.notes || null
-          }
-        });
+        if (parseFloat(payment.amount) > 0) {
+          await tx.payment.create({
+            data: {
+              saleId: newSale.id,
+              paymentMethodId: payment.paymentMethodId,
+              amount: payment.amount,
+              reference: payment.reference || null,
+              notes: payment.notes || null
+            }
+          });
+        }
       }
 
       // Create sale discount if applicable
@@ -558,6 +569,160 @@ class SaleService {
       totalDiscount: aggregates._sum.discountAmount || 0,
       totalTips: aggregates._sum.tipAmount || 0,
       averageSale: aggregates._avg.totalAmount || 0
+    };
+  }
+
+  /**
+   * Record a debt repayment on a partial or pending credit sale
+   * @param {String} saleId - Sale ID
+   * @param {Object} paymentData - Payment details
+   * @returns {Object} Updated sale
+   */
+  async recordDebtPayment(saleId, paymentData) {
+    const { paymentMethodId, amount, reference, notes } = paymentData;
+    const payAmount = parseFloat(amount);
+
+    if (isNaN(payAmount) || payAmount <= 0) {
+      throw new Error('Repayment amount must be a positive number');
+    }
+
+    // Verify payment method exists
+    const paymentMethod = await prisma.paymentMethod.findUnique({
+      where: { id: paymentMethodId }
+    });
+
+    if (!paymentMethod) {
+      throw new Error('Payment method not found');
+    }
+
+    if (paymentMethod.requiresReference && !reference) {
+      throw new Error(`Payment reference is required for ${paymentMethod.name}`);
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      const sale = await tx.sale.findUnique({
+        where: { id: saleId },
+        include: { payments: true }
+      });
+
+      if (!sale) {
+        throw new Error('Sale record not found');
+      }
+
+      if (sale.paymentStatus === 'COMPLETED') {
+        throw new Error('This sale is already fully settled');
+      }
+
+      const currentPaid = parseFloat(sale.paidAmount || 0);
+      const totalAmount = parseFloat(sale.totalAmount);
+      const remainingBalance = Math.max(0, totalAmount - currentPaid);
+
+      const actualSettled = Math.min(payAmount, remainingBalance);
+      const newPaidAmount = currentPaid + actualSettled;
+      const changeAmount = payAmount > remainingBalance ? payAmount - remainingBalance : 0;
+      const newStatus = newPaidAmount >= totalAmount ? 'COMPLETED' : 'PARTIAL';
+
+      // Create payment transaction
+      await tx.payment.create({
+        data: {
+          saleId: sale.id,
+          paymentMethodId,
+          amount: actualSettled,
+          reference: reference || null,
+          notes: notes || 'Debt repayment / tab settlement'
+        }
+      });
+
+      // Update sale amounts and status
+      const updatedSale = await tx.sale.update({
+        where: { id: sale.id },
+        data: {
+          paidAmount: newPaidAmount,
+          changeAmount: changeAmount,
+          paymentStatus: newStatus
+        },
+        include: {
+          cashier: {
+            select: { id: true, firstName: true, lastName: true, username: true }
+          },
+          payments: {
+            include: { paymentMethod: true }
+          },
+          saleItems: true
+        }
+      });
+
+      return updatedSale;
+    });
+  }
+
+  /**
+   * Get all outstanding customer debts and tab summary
+   * @param {Object} filters - Search and pagination filters
+   * @returns {Object} Debts list and aggregate totals
+   */
+  async getDebtsSummary(filters = {}) {
+    const { search = '', page = 1, limit = 50 } = filters;
+    const pageNum = parseInt(page, 10);
+    const limitNum = parseInt(limit, 10);
+    const skip = (pageNum - 1) * limitNum;
+
+    const where = {
+      paymentStatus: { in: ['PARTIAL', 'PENDING'] }
+    };
+
+    if (search) {
+      where.OR = [
+        { receiptNumber: { contains: search } },
+        { customerName: { contains: search } },
+        { customerPhone: { contains: search } }
+      ];
+    }
+
+    const [debts, totalCount, allUnpaidSales] = await Promise.all([
+      prisma.sale.findMany({
+        where,
+        skip,
+        take: limitNum,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          cashier: {
+            select: { id: true, firstName: true, lastName: true, username: true }
+          },
+          payments: {
+            include: { paymentMethod: true }
+          },
+          saleItems: {
+            include: {
+              product: {
+                select: { id: true, name: true, sku: true }
+              }
+            }
+          }
+        }
+      }),
+      prisma.sale.count({ where }),
+      prisma.sale.findMany({
+        where: { paymentStatus: { in: ['PARTIAL', 'PENDING'] } },
+        select: { totalAmount: true, paidAmount: true }
+      })
+    ]);
+
+    const totalOutstandingDebt = allUnpaidSales.reduce((sum, s) => {
+      const balance = parseFloat(s.totalAmount) - parseFloat(s.paidAmount || 0);
+      return sum + (balance > 0 ? balance : 0);
+    }, 0);
+
+    return {
+      debts,
+      totalCount,
+      totalOutstandingDebt,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total: totalCount,
+        pages: Math.ceil(totalCount / limitNum)
+      }
     };
   }
 }

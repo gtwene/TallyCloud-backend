@@ -51,6 +51,17 @@ router.get(
 );
 
 /**
+ * @route   GET /api/v1/sales/debts/summary
+ * @desc    Get customer debts & credit book summary
+ * @access  Private (SUPER_ADMIN, ADMIN, MANAGER, CASHIER)
+ */
+router.get(
+  '/debts/summary',
+  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'),
+  saleController.getDebtsSummary
+);
+
+/**
  * @route   GET /api/v1/sales/:id
  * @desc    Get sale by ID
  * @access  Private (SUPER_ADMIN, ADMIN, MANAGER, CASHIER - own sales)
@@ -60,6 +71,19 @@ router.get(
   saleIdValidator,
   validate,
   saleController.getSaleById
+);
+
+/**
+ * @route   POST /api/v1/sales/:id/payments
+ * @desc    Record repayment on an outstanding credit/partial sale
+ * @access  Private (SUPER_ADMIN, ADMIN, MANAGER, CASHIER)
+ */
+router.post(
+  '/:id/payments',
+  authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'),
+  saleIdValidator,
+  validate,
+  saleController.recordDebtPayment
 );
 
 module.exports = router;

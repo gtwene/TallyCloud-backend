@@ -115,6 +115,36 @@ class SaleController {
       return errorResponse(res, 500, error.message);
     }
   }
+
+  /**
+   * Get outstanding customer debts & tab ledger
+   * GET /api/v1/sales/debts/summary
+   */
+  async getDebtsSummary(req, res) {
+    try {
+      const { search, page, limit } = req.query;
+      const result = await saleService.getDebtsSummary({ search, page, limit });
+      return successResponse(res, 200, 'Customer debts retrieved successfully', result);
+    } catch (error) {
+      console.error('Get customer debts error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Record a debt repayment on an outstanding sale
+   * POST /api/v1/sales/:id/payments
+   */
+  async recordDebtPayment(req, res) {
+    try {
+      const { id } = req.params;
+      const updatedSale = await saleService.recordDebtPayment(id, req.body);
+      return successResponse(res, 200, 'Debt repayment recorded successfully', { sale: updatedSale });
+    } catch (error) {
+      console.error('Record debt payment error:', error);
+      return errorResponse(res, 400, error.message);
+    }
+  }
 }
 
 module.exports = new SaleController();
