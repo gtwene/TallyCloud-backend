@@ -1,0 +1,100 @@
+const paystackService = require('../services/paystack.service');
+const { successResponse, errorResponse } = require('../utils/response');
+
+class SubscriptionController {
+  /**
+   * Initialize a Paystack transaction for plan upgrade
+   * POST /api/v1/subscription/paystack/initialize
+   */
+  async initializePayment(req, res) {
+    try {
+      const { planTier, callbackUrl } = req.body;
+      const user = req.user;
+      const businessId = user.businessId || user.business?.id;
+
+      if (!businessId) {
+        return errorResponse(res, 400, 'User is not associated with an active company');
+      }
+
+      if (!planTier) {
+        return errorResponse(res, 400, 'planTier is required (e.g. STARTER, PRO, ENTERPRISE)');
+      }
+
+      const email = user.email || 'customer@tallycloud.com';
+      const businessName = user.business?.businessName || 'TallyCloud Customer';
+
+      const result = await paystackService.initializeSubscription({
+        email,
+        planTier,
+        businessId,
+        businessName,
+        callbackUrl,
+      });
+
+      return successResponse(res, 200, 'Paystack transaction initialized successfully', result);
+    } catch (error) {
+      console.error('Paystack initialize error:', error);
+      return errorResponse(res, 500, error.message || 'Failed to initialize payment');
+    }
+  }
+
+  /**
+   * Verify transaction after customer completes payment
+   * POST /api/v1/subscription/paystack/verify
+   */
+  async verifyPayment(req, res) {
+    try {
+      const { reference } = req.body;
+
+      if (!reference) {
+        return errorResponse(res, 400, 'Transaction reference is required');
+      }
+
+      const result = await paystackService.verifyTransaction(reference);
+
+      if (!result.success) {
+        return errorResponse(res, 400, result.message || 'Payment verification failed');
+      }
+
+      return successResponse(
+        res,
+        200,
+        `Payment confirmed! Company upgraded to ${result.planTier} tier.`,
+        result
+      );
+    } catch (error) {
+      console.error('Paystack verify error:', error);
+      return errorResponse(res, 500, error.message || 'Payment verification failed');
+    }
+  }
+
+  /**
+   * Paystack Webhook Handler (Automated instant upgrade on payment)
+   * POST /api/v1/subscription/paystack/webhook
+   */
+  async handleWebhook(req, res) {
+    try {
+      const signature = req.headers['x-paystack-signature'];
+      const rawBody = req.rawBody || JSON.stringify(req.body);
+
+      // Validate webhook signature
+      const isValid = paystackService.verifyWebhookSignature(rawBody, signature);
+      if (!isValid) {
+        console.warn('[Paystack Webhook] Signature verification failed');
+        return res.status(400).send('Invalid signature');
+      }
+
+      const event = req.body;
+      const result = await paystackService.handleWebhookEvent(event);
+
+      // Paystack expects a 200 OK response immediately
+      return res.status(200).json({ status: 'success', result });
+    } catch (error) {
+      console.error('[Paystack Webhook Error]:', error);
+      // Still return 200 to prevent Paystack from endlessly retrying on app errors
+      return res.status(200).json({ status: 'error', message: error.message });
+    }
+  }
+}
+
+module.exports = new SubscriptionController();

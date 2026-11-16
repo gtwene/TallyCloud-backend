@@ -7,20 +7,25 @@ const app = express();
 // ==================== MIDDLEWARE ====================
 
 // Body parser
-app.use(express.json({ limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // CORS configuration
-// const allowedOrigins = process.env.ALLOWED_ORIGINS 
-//   ? process.env.ALLOWED_ORIGINS.split(',') 
-//   : ['http://localhost:3000'];
-
-app.use(cors({
-  origin: true,            // allow ALL origins
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"]
-}));
+app.use(
+  cors({
+    origin: true, // allow ALL origins
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-paystack-signature'],
+  })
+);
 
 // app.use(cors({
 //   origin: function (origin, callback) {
@@ -71,6 +76,7 @@ const invoiceRoutes = require('./routes/invoice.routes');
 const aiRoutes = require('./routes/ai.routes');
 const locationRoutes = require('./routes/location.routes');
 const stockTransferRoutes = require('./routes/stock-transfer.routes');
+const subscriptionRoutes = require('./routes/subscription.routes');
 // const debugRoutes = require('./routes/debug.routes'); // COMMENTED OUT
 
 // API routes
@@ -78,6 +84,7 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/roles', roleRoutes);
 app.use('/api/v1/business', businessRoutes);
+app.use('/api/v1/subscription', subscriptionRoutes);
 app.use('/api/v1/categories', categoryRoutes);
 app.use('/api/v1/products', productRoutes);
 app.use('/api/v1/tax-rules', taxRoutes);
