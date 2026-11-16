@@ -1,40 +1,44 @@
 const prisma = require('../config/database');
-const { runWithTenant } = require('../config/database');
+const { runWithTenant } = require('../utils/tenantContext');
 const { PLAN_TIERS } = require('../utils/planConfig');
 
 class PlanTierService {
   /**
-   * Seed default tiers if platform_plan_tiers is empty
+   * Seed default tiers if platform_plan_tiers is empty or requested
    */
-  async ensureSeededTiers() {
+  async ensureSeededTiers(force = false) {
     return runWithTenant({ bypassTenant: true }, async () => {
-      const count = await prisma.platformPlanTier.count();
-      if (count > 0) return;
+      try {
+        const count = await prisma.platformPlanTier.count();
+        if (count > 0 && !force) return;
 
-      console.log('Seeding initial platform plan tiers into database...');
-      const seedEntries = Object.values(PLAN_TIERS).map((p) => ({
-        code: p.code,
-        name: p.name,
-        description: p.description,
-        price: p.price,
-        currency: p.currency || 'GHS',
-        billingPeriod: p.billingPeriod || 'month',
-        maxProducts: p.maxProducts,
-        maxUsers: p.maxUsers,
-        maxLocations: p.maxLocations,
-        maxMonthlySales: p.maxMonthlySales,
-        features: p.features || {},
-        highlights: p.highlights || [],
-        isDiscountActive: false,
-        isActive: true,
-      }));
+        console.log('Seeding initial platform plan tiers into database...');
+        const seedEntries = Object.values(PLAN_TIERS).map((p) => ({
+          code: p.code,
+          name: p.name,
+          description: p.description,
+          price: p.price,
+          currency: p.currency || 'GHS',
+          billingPeriod: p.billingPeriod || 'month',
+          maxProducts: p.maxProducts,
+          maxUsers: p.maxUsers,
+          maxLocations: p.maxLocations,
+          maxMonthlySales: p.maxMonthlySales,
+          features: p.features || {},
+          highlights: p.highlights || [],
+          isDiscountActive: false,
+          isActive: true,
+        }));
 
-      for (const entry of seedEntries) {
-        await prisma.platformPlanTier.upsert({
-          where: { code: entry.code },
-          update: {},
-          create: entry,
-        });
+        for (const entry of seedEntries) {
+          await prisma.platformPlanTier.upsert({
+            where: { code: entry.code },
+            update: force ? entry : {},
+            create: entry,
+          });
+        }
+      } catch (err) {
+        console.error('Error in ensureSeededTiers:', err);
       }
     });
   }
@@ -83,16 +87,38 @@ class PlanTierService {
    * Get all available plan tiers with real-time prices & discounts
    */
   async getAllTiers() {
-    await this.ensureSeededTiers();
+    try {
+      await this.ensureSeededTiers();
 
-    return runWithTenant({ bypassTenant: true }, async () => {
-      const tiers = await prisma.platformPlanTier.findMany({
-        where: { isActive: true },
-        orderBy: { price: 'asc' },
+      const tiers = await runWithTenant({ bypassTenant: true }, async () => {
+        return prisma.platformPlanTier.findMany({
+          where: { isActive: true },
+          orderBy: { price: 'asc' },
+        });
       });
 
-      return tiers.map((t) => this.formatTier(t));
-    });
+      if (tiers && tiers.length > 0) {
+        return tiers.map((t) => this.formatTier(t));
+      }
+    } catch (err) {
+      console.error('Error fetching tiers from DB, using fallback config:', err);
+    }
+
+    // Always fallback to static PLAN_TIERS so cards NEVER disappear
+    return Object.values(PLAN_TIERS).map((p) => ({
+      ...p,
+      effectivePrice: p.price,
+      hasDiscount: false,
+      isDiscountActive: false,
+    }));
+  }
+
+  /**
+   * Super Admin: Force re-seed default tiers
+   */
+  async seedTiers() {
+    await this.ensureSeededTiers(true);
+    return this.getAllTiers();
   }
 
   /**

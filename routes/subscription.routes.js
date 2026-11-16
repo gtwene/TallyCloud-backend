@@ -11,6 +11,15 @@ const { authenticate, authorize } = require('../middlewares/auth');
 router.get('/tiers', (req, res) => subscriptionController.getPlanTiers(req, res));
 
 /**
+ * @route   POST /api/v1/subscription/tiers/seed
+ * @desc    Super Admin: Seed or restore default subscription plan tiers
+ * @access  Private (SUPER_ADMIN only)
+ */
+router.post('/tiers/seed', authenticate, authorize('SUPER_ADMIN'), (req, res) =>
+  subscriptionController.seedPlanTiers(req, res)
+);
+
+/**
  * @route   PATCH /api/v1/subscription/tiers/:code
  * @desc    Super Admin: Update subscription tier price, discount, or limits
  * @access  Private (SUPER_ADMIN only)

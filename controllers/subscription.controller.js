@@ -20,6 +20,20 @@ class SubscriptionController {
   }
 
   /**
+   * Super Admin: Seed default plan tiers
+   * POST /api/v1/subscription/tiers/seed
+   */
+  async seedPlanTiers(req, res) {
+    try {
+      const tiers = await planTierService.seedTiers();
+      return successResponse(res, 200, 'Default plan tiers seeded successfully', { tiers });
+    } catch (error) {
+      console.error('Seed plan tiers error:', error);
+      return errorResponse(res, 500, error.message || 'Failed to seed plan tiers');
+    }
+  }
+
+  /**
    * Super Admin: Update subscription tier price, discount, or quotas
    * PATCH /api/v1/subscription/tiers/:code
    */
