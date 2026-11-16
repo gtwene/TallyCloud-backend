@@ -1,42 +1,45 @@
-// This is your Prisma schema file for a fully configurable POS system
+// This is your Prisma schema file for a multi-tenant SaaS POS system
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 // ==================== USER MANAGEMENT ====================
 
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  username  String   @unique
-  password  String
-  firstName String
-  lastName  String
-  phone     String?
-  isActive  Boolean  @default(true)
-  roleId    String
-  role      Role     @relation(fields: [roleId], references: [id])
-  locationId String? @map("location_id")
-  location   Location? @relation("UserLocation", fields: [locationId], references: [id], onDelete: SetNull)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String          @id @default(uuid())
+  email      String          @unique
+  username   String          @unique
+  password   String
+  firstName  String
+  lastName   String
+  phone      String?
+  isActive   Boolean         @default(true)
+  roleId     String
+  role       Role            @relation(fields: [roleId], references: [id])
+  businessId String?         @map("business_id")
+  business   BusinessConfig? @relation("BusinessUsers", fields: [businessId], references: [id], onDelete: Cascade)
+  locationId String?         @map("location_id")
+  location   Location?       @relation("UserLocation", fields: [locationId], references: [id], onDelete: SetNull)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
 
   // Relations
-  sales           Sale[]
-  createdProducts Product[]
-  inventoryLogs   InventoryLog[]
-  cashDrawerLogs  CashDrawerLog[]
-  managedLocations       Location[] @relation("LocationManager")
-  createdTransfers       StockTransfer[] @relation("TransferCreatedBy")
-  approvedTransfers      StockTransfer[] @relation("TransferApprovedBy")
-  receivedTransfers      StockTransfer[] @relation("TransferReceivedBy")
+  sales             Sale[]
+  createdProducts   Product[]
+  inventoryLogs     InventoryLog[]
+  cashDrawerLogs    CashDrawerLog[]
+  managedLocations  Location[]      @relation("LocationManager")
+  createdTransfers  StockTransfer[] @relation("TransferCreatedBy")
+  approvedTransfers StockTransfer[] @relation("TransferApprovedBy")
+  receivedTransfers StockTransfer[] @relation("TransferReceivedBy")
 
+  @@index([businessId])
   @@index([locationId])
   @@map("users")
 }
@@ -56,49 +59,73 @@ model Role {
   @@map("roles")
 }
 
-// ==================== BUSINESS CONFIGURATION ====================
+// ==================== BUSINESS CONFIGURATION (TENANT) ====================
 
 model BusinessConfig {
-  id               String   @id @default(uuid())
-  businessName     String
-  businessType     String // COFFEE_SHOP, BOBA_TEA, SUPERMARKET, PHARMACY, RESTAURANT, etc.
-  email            String?
-  phone            String?
-  address          String?
-  city             String?
-  state            String?
-  country          String   @default("Ghana")
-  taxNumber        String? // TIN or VAT number
-  logo             String? // URL to logo
-  currency         String   @default("GHS")
-  timezone         String   @default("Africa/Accra")
-  dateFormat       String   @default("DD/MM/YYYY")
-  timeFormat       String   @default("12h")
-  isActive         Boolean  @default(true)
-  
+  id           String  @id @default(uuid())
+  businessName String
+  businessType String // COFFEE_SHOP, BOBA_TEA, SUPERMARKET, PHARMACY, RESTAURANT, etc.
+  email        String?
+  phone        String?
+  address      String?
+  city         String?
+  state        String?
+  country      String  @default("Ghana")
+  taxNumber    String? // TIN or VAT number
+  logo         String? // URL to logo
+  currency     String  @default("GHS")
+  timezone     String  @default("Africa/Accra")
+  dateFormat   String  @default("DD/MM/YYYY")
+  timeFormat   String  @default("12h")
+  isActive     Boolean @default(true)
+
+  // SaaS Plan & Subscription Limits (Ready for Free/Paid tier caps)
+  planTier           String    @default("FREE") // FREE, STARTER, PRO, ENTERPRISE
+  subscriptionStatus String    @default("ACTIVE") // ACTIVE, TRIAL, SUSPENDED, EXPIRED
+  maxProducts        Int       @default(50)
+  maxUsers           Int       @default(3)
+  maxLocations       Int       @default(1)
+  maxMonthlySales    Int       @default(500)
+  trialEndsAt        DateTime?
+
   // Business Settings
   allowNegativeInventory Boolean @default(false)
   lowStockAlert          Boolean @default(true)
   lowStockThreshold      Int     @default(10)
   enableLoyaltyProgram   Boolean @default(false)
   enableTipping          Boolean @default(false)
-  
+
   // Tax Settings
-  enableTax              Boolean @default(false)
-  taxName                String? // e.g., "VAT", "Sales Tax"
-  taxRate                Decimal? @db.Decimal(5, 2) // Tax percentage
-  taxRegistrationNumber  String? // Tax registration/TIN
-  includeTaxInPrice      Boolean @default(false)
-  
+  enableTax             Boolean  @default(false)
+  taxName               String? // e.g., "VAT", "Sales Tax"
+  taxRate               Decimal? @db.Decimal(5, 2) // Tax percentage
+  taxRegistrationNumber String? // Tax registration/TIN
+  includeTaxInPrice     Boolean  @default(false)
+
   // Receipt Settings
-  receiptHeader          String? // Custom header text
-  receiptFooter          String? // Custom footer text (e.g., "Thank you for your business!")
-  showLogoOnReceipt      Boolean @default(true)
-  showBarcodeOnReceipt   Boolean @default(false)
-  autoPrintReceipt       Boolean @default(false)
-  
+  receiptHeader        String? // Custom header text
+  receiptFooter        String? // Custom footer text (e.g., "Thank you for your business!")
+  showLogoOnReceipt    Boolean @default(true)
+  showBarcodeOnReceipt Boolean @default(false)
+  autoPrintReceipt     Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // Tenant Relations
+  users            User[]            @relation("BusinessUsers")
+  categories       Category[]
+  products         Product[]
+  taxRules         TaxRule[]
+  discountRules    DiscountRule[]
+  paymentMethods   PaymentMethod[]
+  sales            Sale[]
+  inventoryLogs    InventoryLog[]
+  cashDrawerLogs   CashDrawerLog[]
+  receiptTemplates ReceiptTemplate[]
+  customers        Customer[]
+  locations        Location[]
+  stockTransfers   StockTransfer[]
 
   @@map("business_config")
 }
@@ -106,80 +133,88 @@ model BusinessConfig {
 // ==================== PRODUCT MANAGEMENT ====================
 
 model Category {
-  id          String    @id @default(uuid())
+  id          String          @id @default(uuid())
+  businessId  String?         @map("business_id")
+  business    BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name        String
   description String?
   icon        String? // Icon name or URL
   color       String? // Hex color for UI
-  sortOrder   Int       @default(0)
-  isActive    Boolean   @default(true)
+  sortOrder   Int             @default(0)
+  isActive    Boolean         @default(true)
   parentId    String? // For subcategories
-  parent      Category? @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
-  children    Category[] @relation("CategoryHierarchy")
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  parent      Category?       @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Category[]      @relation("CategoryHierarchy")
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   // Relations
   products Product[]
 
+  @@index([businessId])
   @@map("categories")
 }
 
 model Product {
-  id          String   @id @default(uuid())
+  id          String          @id @default(uuid())
+  businessId  String?         @map("business_id")
+  business    BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name        String
   description String?
-  sku         String?  @unique
-  barcode     String?  @unique
+  sku         String?
+  barcode     String?
   categoryId  String
-  category    Category @relation(fields: [categoryId], references: [id])
-  
+  category    Category        @relation(fields: [categoryId], references: [id])
+
   // Pricing
-  basePrice      Decimal  @db.Decimal(10, 2)
-  costPrice      Decimal? @db.Decimal(10, 2) // For profit calculation
-  sellingPrice   Decimal  @db.Decimal(10, 2)
-  
+  basePrice    Decimal  @db.Decimal(10, 2)
+  costPrice    Decimal? @db.Decimal(10, 2) // For profit calculation
+  sellingPrice Decimal  @db.Decimal(10, 2)
+
   // Product Type
-  hasVariants    Boolean  @default(false)
-  trackInventory Boolean  @default(true)
-  
+  hasVariants    Boolean @default(false)
+  trackInventory Boolean @default(true)
+
   // Stock Management
-  currentStock   Int      @default(0)
-  minStock       Int      @default(0)
-  maxStock       Int?
-  reorderPoint   Int?
-  reorderQty     Int?
-  
+  currentStock Int  @default(0)
+  minStock     Int  @default(0)
+  maxStock     Int?
+  reorderPoint Int?
+  reorderQty   Int?
+
   // Product Attributes
-  unit           String?  // kg, liter, piece, etc.
-  weight         Decimal? @db.Decimal(10, 2)
-  
+  unit   String? // kg, liter, piece, etc.
+  weight Decimal? @db.Decimal(10, 2)
+
   // Tax and Discount
-  taxable        Boolean  @default(true)
-  
+  taxable Boolean @default(true)
+
   // Status
-  isActive       Boolean  @default(true)
-  isFeatured     Boolean  @default(false)
-  
+  isActive   Boolean @default(true)
+  isFeatured Boolean @default(false)
+
   // Media
-  image          String?
-  images         Json? // Array of image URLs
-  
+  image  String?
+  images Json? // Array of image URLs
+
   // Metadata
-  createdById    String
-  createdBy      User     @relation(fields: [createdById], references: [id])
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   // Relations
   variants        ProductVariant[]
   saleItems       SaleItem[]
   inventoryLogs   InventoryLog[]
   productTaxRules ProductTaxRule[]
-  locationStock       LocationStock[]
-  transferItems       StockTransferItem[]
-  locationPricing     LocationPricing[]
+  locationStock   LocationStock[]
+  transferItems   StockTransferItem[]
+  locationPricing LocationPricing[]
 
+  @@unique([businessId, sku])
+  @@unique([businessId, barcode])
+  @@index([businessId])
   @@index([categoryId])
   @@index([barcode])
   @@index([sku])
@@ -187,33 +222,33 @@ model Product {
 }
 
 model ProductVariant {
-  id         String  @id @default(uuid())
-  productId  String
-  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  
-  name       String // e.g., "Small", "Medium", "Large" or "Vanilla", "Chocolate"
-  sku        String? @unique
-  barcode    String? @unique
-  
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  name    String // e.g., "Small", "Medium", "Large" or "Vanilla", "Chocolate"
+  sku     String?
+  barcode String?
+
   // Pricing
   priceAdjustment Decimal @db.Decimal(10, 2) // Price difference from base product
   sellingPrice    Decimal @db.Decimal(10, 2)
-  
+
   // Stock
-  currentStock Int     @default(0)
-  
+  currentStock Int @default(0)
+
   // Variant Attributes
   attributes Json // { "size": "Large", "flavor": "Vanilla" }
-  
-  isActive   Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
-  saleItems SaleItem[]
-  locationStock       LocationStock[]
-  transferItems       StockTransferItem[]
-  locationPricing     LocationPricing[]
+  saleItems       SaleItem[]
+  locationStock   LocationStock[]
+  transferItems   StockTransferItem[]
+  locationPricing LocationPricing[]
 
   @@index([productId])
   @@map("product_variants")
@@ -222,23 +257,27 @@ model ProductVariant {
 // ==================== TAX MANAGEMENT ====================
 
 model TaxRule {
-  id          String   @id @default(uuid())
-  name        String   @unique
+  id          String          @id @default(uuid())
+  businessId  String?         @map("business_id")
+  business    BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
   description String?
   taxType     String // VAT, SALES_TAX, NHIL, GETFUND, etc.
-  rate        Decimal  @db.Decimal(5, 2) // Percentage
-  isActive    Boolean  @default(true)
-  
+  rate        Decimal         @db.Decimal(5, 2) // Percentage
+  isActive    Boolean         @default(true)
+
   // Applicability
-  applyToAll  Boolean  @default(false) // Apply to all products
-  
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  applyToAll Boolean @default(false) // Apply to all products
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
   productTaxRules ProductTaxRule[]
   saleTaxes       SaleTax[]
 
+  @@unique([businessId, name])
+  @@index([businessId])
   @@map("tax_rules")
 }
 
@@ -256,92 +295,101 @@ model ProductTaxRule {
 // ==================== DISCOUNT MANAGEMENT ====================
 
 model DiscountRule {
-  id             String   @id @default(uuid())
-  name           String
-  description    String?
-  discountType   String // PERCENTAGE, FIXED_AMOUNT, BUY_X_GET_Y
-  discountValue  Decimal  @db.Decimal(10, 2)
-  
+  id            String          @id @default(uuid())
+  businessId    String?         @map("business_id")
+  business      BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  discountType  String // PERCENTAGE, FIXED_AMOUNT, BUY_X_GET_Y
+  discountValue Decimal         @db.Decimal(10, 2)
+
   // Conditions
   minimumPurchase Decimal? @db.Decimal(10, 2)
   maximumDiscount Decimal? @db.Decimal(10, 2)
-  
+
   // Applicability
-  applyToAll      Boolean  @default(false)
+  applyToAll      Boolean @default(false)
   applicableItems Json? // Product IDs or Category IDs
-  
+
   // Date Range
-  startDate       DateTime?
-  endDate         DateTime?
-  
+  startDate DateTime?
+  endDate   DateTime?
+
   // Usage Limits
-  usageLimit      Int?
-  usageCount      Int      @default(0)
-  
-  isActive        Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  usageLimit Int?
+  usageCount Int  @default(0)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
   saleDiscounts SaleDiscount[]
 
+  @@index([businessId])
   @@map("discount_rules")
 }
 
 // ==================== PAYMENT METHODS ====================
 
 model PaymentMethod {
-  id          String   @id @default(uuid())
-  name        String   @unique // CASH, CARD, MOBILE_MONEY, BANK_TRANSFER, etc.
+  id          String          @id @default(uuid())
+  businessId  String?         @map("business_id")
+  business    BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String // CASH, CARD, MOBILE_MONEY, BANK_TRANSFER, etc.
   description String?
   icon        String?
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  
+  isActive    Boolean         @default(true)
+  sortOrder   Int             @default(0)
+
   // Configuration
   requiresReference Boolean @default(false) // For mobile money, bank transfers
   config            Json? // Store provider-specific config
-  
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
   payments Payment[]
 
+  @@unique([businessId, name])
+  @@index([businessId])
   @@map("payment_methods")
 }
 
 // ==================== SALES & TRANSACTIONS ====================
 
 model Sale {
-  id             String   @id @default(uuid())
-  receiptNumber  String   @unique
-  
+  id            String          @id @default(uuid())
+  businessId    String?         @map("business_id")
+  business      BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  receiptNumber String
+
   // Amounts
-  subtotal       Decimal  @db.Decimal(10, 2)
-  taxAmount      Decimal  @db.Decimal(10, 2) @default(0)
-  discountAmount Decimal  @db.Decimal(10, 2) @default(0)
-  tipAmount      Decimal  @db.Decimal(10, 2) @default(0)
-  totalAmount    Decimal  @db.Decimal(10, 2)
-  
+  subtotal       Decimal @db.Decimal(10, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(10, 2)
+  discountAmount Decimal @default(0) @db.Decimal(10, 2)
+  tipAmount      Decimal @default(0) @db.Decimal(10, 2)
+  totalAmount    Decimal @db.Decimal(10, 2)
+
   // Payment
-  paidAmount     Decimal  @db.Decimal(10, 2)
-  changeAmount   Decimal  @db.Decimal(10, 2) @default(0)
-  paymentStatus  String   @default("COMPLETED") // COMPLETED, PENDING, REFUNDED, PARTIAL
-  
+  paidAmount    Decimal @db.Decimal(10, 2)
+  changeAmount  Decimal @default(0) @db.Decimal(10, 2)
+  paymentStatus String  @default("COMPLETED") // COMPLETED, PENDING, REFUNDED, PARTIAL
+
   // Customer Info (optional)
-  customerName   String?
-  customerPhone  String?
-  customerEmail  String?
-  
+  customerName  String?
+  customerPhone String?
+  customerEmail String?
+
   // Metadata
-  notes          String?
-  cashierId      String
-  cashier        User     @relation(fields: [cashierId], references: [id])
-  locationId     String?  @map("location_id")
-  location       Location? @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  notes      String?
+  cashierId  String
+  cashier    User      @relation(fields: [cashierId], references: [id])
+  locationId String?   @map("location_id")
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   // Relations
   saleItems     SaleItem[]
@@ -349,6 +397,8 @@ model Sale {
   saleTaxes     SaleTax[]
   saleDiscounts SaleDiscount[]
 
+  @@unique([businessId, receiptNumber])
+  @@index([businessId])
   @@index([receiptNumber])
   @@index([cashierId])
   @@index([locationId])
@@ -364,17 +414,17 @@ model SaleItem {
   product          Product         @relation(fields: [productId], references: [id])
   productVariantId String?
   productVariant   ProductVariant? @relation(fields: [productVariantId], references: [id])
-  
+
   // Item Details
-  productName      String
-  quantity         Int
-  unitPrice        Decimal         @db.Decimal(10, 2)
-  subtotal         Decimal         @db.Decimal(10, 2)
-  taxAmount        Decimal         @db.Decimal(10, 2) @default(0)
-  discountAmount   Decimal         @db.Decimal(10, 2) @default(0)
-  totalAmount      Decimal         @db.Decimal(10, 2)
-  
-  createdAt        DateTime        @default(now())
+  productName    String
+  quantity       Int
+  unitPrice      Decimal @db.Decimal(10, 2)
+  subtotal       Decimal @db.Decimal(10, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(10, 2)
+  discountAmount Decimal @default(0) @db.Decimal(10, 2)
+  totalAmount    Decimal @db.Decimal(10, 2)
+
+  createdAt DateTime @default(now())
 
   @@index([saleId])
   @@index([productId])
@@ -387,12 +437,12 @@ model Payment {
   sale            Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
   paymentMethodId String
   paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
-  
-  amount          Decimal       @db.Decimal(10, 2)
-  reference       String? // Mobile money reference, card transaction ID, etc.
-  notes           String?
-  
-  createdAt       DateTime      @default(now())
+
+  amount    Decimal @db.Decimal(10, 2)
+  reference String? // Mobile money reference, card transaction ID, etc.
+  notes     String?
+
+  createdAt DateTime @default(now())
 
   @@index([saleId])
   @@map("payments")
@@ -404,7 +454,7 @@ model SaleTax {
   sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
   taxRuleId String
   taxRule   TaxRule @relation(fields: [taxRuleId], references: [id])
-  
+
   taxName   String
   taxRate   Decimal @db.Decimal(5, 2)
   taxAmount Decimal @db.Decimal(10, 2)
@@ -414,16 +464,16 @@ model SaleTax {
 }
 
 model SaleDiscount {
-  id             String       @id @default(uuid())
+  id             String        @id @default(uuid())
   saleId         String
-  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  sale           Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
   discountRuleId String?
   discountRule   DiscountRule? @relation(fields: [discountRuleId], references: [id])
-  
+
   discountName   String
   discountType   String
-  discountValue  Decimal      @db.Decimal(10, 2)
-  discountAmount Decimal      @db.Decimal(10, 2)
+  discountValue  Decimal @db.Decimal(10, 2)
+  discountAmount Decimal @db.Decimal(10, 2)
 
   @@index([saleId])
   @@map("sale_discounts")
@@ -432,26 +482,29 @@ model SaleDiscount {
 // ==================== INVENTORY MANAGEMENT ====================
 
 model InventoryLog {
-  id            String   @id @default(uuid())
-  productId     String
-  product       Product  @relation(fields: [productId], references: [id])
-  
+  id         String          @id @default(uuid())
+  businessId String?         @map("business_id")
+  business   BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product         @relation(fields: [productId], references: [id])
+
   actionType    String // STOCK_IN, STOCK_OUT, ADJUSTMENT, DAMAGED, EXPIRED, RETURNED, TRANSFER_IN, TRANSFER_OUT
   quantity      Int
   previousStock Int
   newStock      Int
-  
-  reason        String?
-  notes         String?
-  
-  userId        String
-  user          User     @relation(fields: [userId], references: [id])
-  locationId    String?  @map("location_id")
-  location      Location? @relation(fields: [locationId], references: [id], onDelete: SetNull, map: "inventory_logs_location_fkey")
-  transferId    String?  @map("transfer_id")
-  transfer      StockTransfer? @relation(fields: [transferId], references: [id], onDelete: SetNull, map: "inventory_logs_transfer_fkey")
-  createdAt     DateTime @default(now())
 
+  reason String?
+  notes  String?
+
+  userId     String
+  user       User           @relation(fields: [userId], references: [id])
+  locationId String?        @map("location_id")
+  location   Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull, map: "inventory_logs_location_fkey")
+  transferId String?        @map("transfer_id")
+  transfer   StockTransfer? @relation(fields: [transferId], references: [id], onDelete: SetNull, map: "inventory_logs_transfer_fkey")
+  createdAt  DateTime       @default(now())
+
+  @@index([businessId])
   @@index([productId])
   @@index([locationId])
   @@index([transferId])
@@ -462,23 +515,26 @@ model InventoryLog {
 // ==================== CASH DRAWER MANAGEMENT ====================
 
 model CashDrawerLog {
-  id            String   @id @default(uuid())
-  actionType    String // OPEN, CLOSE, CASH_IN, CASH_OUT
-  
-  openingAmount Decimal? @db.Decimal(10, 2)
-  closingAmount Decimal? @db.Decimal(10, 2)
-  expectedAmount Decimal? @db.Decimal(10, 2)
-  actualAmount  Decimal? @db.Decimal(10, 2)
-  variance      Decimal? @db.Decimal(10, 2)
-  
-  amount        Decimal? @db.Decimal(10, 2) // For CASH_IN, CASH_OUT
-  reason        String?
-  notes         String?
-  
-  userId        String
-  user          User     @relation(fields: [userId], references: [id])
-  createdAt     DateTime @default(now())
+  id         String          @id @default(uuid())
+  businessId String?         @map("business_id")
+  business   BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  actionType String // OPEN, CLOSE, CASH_IN, CASH_OUT
 
+  openingAmount  Decimal? @db.Decimal(10, 2)
+  closingAmount  Decimal? @db.Decimal(10, 2)
+  expectedAmount Decimal? @db.Decimal(10, 2)
+  actualAmount   Decimal? @db.Decimal(10, 2)
+  variance       Decimal? @db.Decimal(10, 2)
+
+  amount Decimal? @db.Decimal(10, 2) // For CASH_IN, CASH_OUT
+  reason String?
+  notes  String?
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([businessId])
   @@index([userId])
   @@index([createdAt])
   @@map("cash_drawer_logs")
@@ -487,54 +543,63 @@ model CashDrawerLog {
 // ==================== RECEIPT TEMPLATES ====================
 
 model ReceiptTemplate {
-  id          String   @id @default(uuid())
-  name        String   @unique
-  isDefault   Boolean  @default(false)
-  
-  // Header
-  showLogo    Boolean  @default(true)
-  showBusinessName Boolean @default(true)
-  showAddress Boolean  @default(true)
-  showContact Boolean  @default(true)
-  headerText  String?
-  
-  // Body
-  showBarcode Boolean  @default(false)
-  showItemDetails Boolean @default(true)
-  showTaxBreakdown Boolean @default(true)
-  
-  // Footer
-  footerText  String?
-  showThankYou Boolean @default(true)
-  
-  // Paper Size
-  paperSize   String   @default("80mm") // 80mm, 58mm
-  
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String          @id @default(uuid())
+  businessId String?         @map("business_id")
+  business   BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  isDefault  Boolean         @default(false)
 
+  // Header
+  showLogo         Boolean @default(true)
+  showBusinessName Boolean @default(true)
+  showAddress      Boolean @default(true)
+  showContact      Boolean @default(true)
+  headerText       String?
+
+  // Body
+  showBarcode      Boolean @default(false)
+  showItemDetails  Boolean @default(true)
+  showTaxBreakdown Boolean @default(true)
+
+  // Footer
+  footerText   String?
+  showThankYou Boolean @default(true)
+
+  // Paper Size
+  paperSize String @default("80mm") // 80mm, 58mm
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, name])
+  @@index([businessId])
   @@map("receipt_templates")
 }
 
 // ==================== CUSTOMER MANAGEMENT (OPTIONAL) ====================
 
 model Customer {
-  id          String   @id @default(uuid())
-  name        String
-  email       String?  @unique
-  phone       String?  @unique
-  address     String?
-  
-  // Loyalty
-  loyaltyPoints Int    @default(0)
-  totalSpent    Decimal @db.Decimal(10, 2) @default(0)
-  visitCount    Int     @default(0)
-  
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String          @id @default(uuid())
+  businessId String?         @map("business_id")
+  business   BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  email      String?
+  phone      String?
+  address    String?
 
+  // Loyalty
+  loyaltyPoints Int     @default(0)
+  totalSpent    Decimal @default(0) @db.Decimal(10, 2)
+  visitCount    Int     @default(0)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, email])
+  @@unique([businessId, phone])
+  @@index([businessId])
   @@map("customers")
 }
 
@@ -555,70 +620,74 @@ enum TransferStatus {
 }
 
 model Location {
-  id        String   @id @default(uuid())
-  name      String
-  code      String   @unique
-  type      LocationType @default(STORE)
-  
+  id         String          @id @default(uuid())
+  businessId String?         @map("business_id")
+  business   BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  code       String
+  type       LocationType    @default(STORE)
+
   // Address
-  address   String?  @db.Text
-  city      String?
-  region    String?
-  country   String?  @default("Ghana")
-  
+  address String? @db.Text
+  city    String?
+  region  String?
+  country String? @default("Ghana")
+
   // Contact
-  phone     String?
-  email     String?
-  
+  phone String?
+  email String?
+
   // Management
-  managerId String?  @map("manager_id")
-  manager   User?    @relation("LocationManager", fields: [managerId], references: [id], onDelete: SetNull)
-  
+  managerId String? @map("manager_id")
+  manager   User?   @relation("LocationManager", fields: [managerId], references: [id], onDelete: SetNull)
+
   // Status
-  isActive  Boolean  @default(true)
-  isMain    Boolean  @default(false)
-  
+  isActive Boolean @default(true)
+  isMain   Boolean @default(false)
+
   // Settings
-  timezone  String?  @default("Africa/Accra")
-  currency  String?  @default("GHS")
-  settings  Json?
-  
+  timezone String? @default("Africa/Accra")
+  currency String? @default("GHS")
+  settings Json?
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  users              User[]  @relation("UserLocation")
-  sales              Sale[]
-  locationStock      LocationStock[]
-  transfersFrom      StockTransfer[] @relation("TransferFrom")
-  transfersTo        StockTransfer[] @relation("TransferTo")
-  locationPricing    LocationPricing[]
-  inventoryLogs      InventoryLog[]
+  users           User[]          @relation("UserLocation")
+  sales           Sale[]
+  locationStock   LocationStock[]
+  transfersFrom   StockTransfer[] @relation("TransferFrom")
+  transfersTo     StockTransfer[] @relation("TransferTo")
+  locationPricing LocationPricing[]
+  inventoryLogs   InventoryLog[]
 
+  @@unique([businessId, code])
+  @@index([businessId])
   @@index([managerId])
   @@map("locations")
 }
 
 model LocationStock {
-  id               String   @id @default(uuid())
-  locationId       String   @map("location_id")
-  location         Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  productId        String   @map("product_id")
-  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productVariantId String?  @map("product_variant_id")
+  id               String          @id @default(uuid())
+  locationId       String          @map("location_id")
+  location         Location        @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  productId        String          @map("product_id")
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productVariantId String?         @map("product_variant_id")
   productVariant   ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
-  
+
   // Stock levels
-  quantity      Int      @default(0)
-  minStock      Int      @default(0) @map("min_stock")
-  maxStock      Int?     @map("max_stock")
-  reorderPoint  Int?     @map("reorder_point")
-  reorderQty    Int?     @map("reorder_qty")
-  
+  quantity     Int  @default(0)
+  minStock     Int  @default(0) @map("min_stock")
+  maxStock     Int? @map("max_stock")
+  reorderPoint Int? @map("reorder_point")
+  reorderQty   Int? @map("reorder_qty")
+
   // Physical location within the store/warehouse
-  binLocation   String?  @map("bin_location")
-  
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  binLocation String? @map("bin_location")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([locationId, productId, productVariantId])
   @@index([locationId])
@@ -628,41 +697,45 @@ model LocationStock {
 }
 
 model StockTransfer {
-  id             String   @id @default(uuid())
-  transferNumber String   @unique @map("transfer_number")
-  
+  id             String          @id @default(uuid())
+  businessId     String?         @map("business_id")
+  business       BusinessConfig? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transferNumber String          @map("transfer_number")
+
   // Locations
   fromLocationId String   @map("from_location_id")
   fromLocation   Location @relation("TransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
   toLocationId   String   @map("to_location_id")
   toLocation     Location @relation("TransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
-  
+
   // Status
-  status         TransferStatus @default(PENDING)
-  
+  status TransferStatus @default(PENDING)
+
   // Dates
-  transferDate   DateTime @default(now()) @map("transfer_date")
-  expectedDate   DateTime? @map("expected_date")
-  completedDate  DateTime? @map("completed_date")
-  
+  transferDate  DateTime  @default(now()) @map("transfer_date")
+  expectedDate  DateTime? @map("expected_date")
+  completedDate DateTime? @map("completed_date")
+
   // Notes
-  notes          String?  @db.Text
-  
+  notes String? @db.Text
+
   // User tracking
-  createdById    String   @map("created_by_id")
-  createdBy      User     @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  approvedById   String?  @map("approved_by_id")
-  approvedBy     User?    @relation("TransferApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  receivedById   String?  @map("received_by_id")
-  receivedBy     User?    @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
-  
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  createdById  String  @map("created_by_id")
+  createdBy    User    @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedById String? @map("approved_by_id")
+  approvedBy   User?   @relation("TransferApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  receivedById String? @map("received_by_id")
+  receivedBy   User?   @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  items          StockTransferItem[]
-  inventoryLogs  InventoryLog[]
+  items         StockTransferItem[]
+  inventoryLogs InventoryLog[]
 
+  @@unique([businessId, transferNumber])
+  @@index([businessId])
   @@index([fromLocationId])
   @@index([toLocationId])
   @@index([status])
@@ -671,23 +744,23 @@ model StockTransfer {
 }
 
 model StockTransferItem {
-  id                String   @id @default(uuid())
-  transferId        String   @map("transfer_id")
-  transfer          StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
-  productId         String   @map("product_id")
-  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productVariantId  String?  @map("product_variant_id")
-  productVariant    ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
-  
+  id               String          @id @default(uuid())
+  transferId       String          @map("transfer_id")
+  transfer         StockTransfer   @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productId        String          @map("product_id")
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productVariantId String?         @map("product_variant_id")
+  productVariant   ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
   // Quantities
-  quantityRequested Int      @map("quantity_requested")
-  quantitySent      Int      @default(0) @map("quantity_sent")
-  quantityReceived  Int      @default(0) @map("quantity_received")
-  
-  notes             String?  @db.Text
-  
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  quantityRequested Int @map("quantity_requested")
+  quantitySent      Int @default(0) @map("quantity_sent")
+  quantityReceived  Int @default(0) @map("quantity_received")
+
+  notes String? @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([transferId])
   @@index([productId])
@@ -695,26 +768,26 @@ model StockTransferItem {
 }
 
 model LocationPricing {
-  id               String   @id @default(uuid())
-  locationId       String   @map("location_id")
-  location         Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  productId        String   @map("product_id")
-  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productVariantId String?  @map("product_variant_id")
+  id               String          @id @default(uuid())
+  locationId       String          @map("location_id")
+  location         Location        @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  productId        String          @map("product_id")
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productVariantId String?         @map("product_variant_id")
   productVariant   ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
-  
+
   // Prices
-  basePrice     Decimal  @db.Decimal(10, 2) @map("base_price")
-  sellingPrice  Decimal  @db.Decimal(10, 2) @map("selling_price")
-  costPrice     Decimal? @db.Decimal(10, 2) @map("cost_price")
-  
+  basePrice    Decimal  @map("base_price") @db.Decimal(10, 2)
+  sellingPrice Decimal  @map("selling_price") @db.Decimal(10, 2)
+  costPrice    Decimal? @map("cost_price") @db.Decimal(10, 2)
+
   // Status
-  isActive      Boolean  @default(true) @map("is_active")
+  isActive      Boolean   @default(true) @map("is_active")
   effectiveFrom DateTime? @map("effective_from")
   effectiveTo   DateTime? @map("effective_to")
-  
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([locationId, productId, productVariantId])
   @@index([locationId])

@@ -1,5 +1,6 @@
 const prisma = require('../config/database');
 const { hashPassword } = require('../utils/password');
+const { getTenantContext } = require('../utils/tenantContext');
 
 class UserService {
   /**
@@ -35,6 +36,11 @@ class UserService {
 
     if (!role) {
       throw new Error('Invalid role ID');
+    }
+
+    const ctx = getTenantContext();
+    if (role.name === 'SUPER_ADMIN' && ctx?.roleName !== 'SUPER_ADMIN') {
+      throw new Error('Only a platform Super Admin can assign the SUPER_ADMIN role');
     }
 
     // Hash password
@@ -96,6 +102,12 @@ class UserService {
 
     // Build where clause
     const where = {};
+    const ctx = getTenantContext();
+    if (ctx?.roleName !== 'SUPER_ADMIN') {
+      where.role = {
+        name: { not: 'SUPER_ADMIN' }
+      };
+    }
 
     // Search filter (email, username, firstName, lastName)
     if (search) {
@@ -238,6 +250,11 @@ class UserService {
 
       if (!role) {
         throw new Error('Invalid role ID');
+      }
+
+      const ctx = getTenantContext();
+      if (role.name === 'SUPER_ADMIN' && ctx?.roleName !== 'SUPER_ADMIN') {
+        throw new Error('Only a platform Super Admin can assign the SUPER_ADMIN role');
       }
     }
 

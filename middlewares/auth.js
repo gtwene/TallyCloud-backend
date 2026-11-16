@@ -1,30 +1,25 @@
 const { verifyToken } = require('../utils/jwt');
 const { errorResponse } = require('../utils/response');
+const { runWithTenant } = require('../utils/tenantContext');
 const prisma = require('../config/database');
 
 /**
- * Middleware to verify JWT token and authenticate user
+ * Middleware to verify JWT token, authenticate user, and establish multi-tenant context
  */
 const authenticate = async (req, res, next) => {
   try {
     // Get token from header
     const authHeader = req.headers.authorization;
 
-    console.log('🔐 Auth Debug:');
-    console.log('Authorization header:', authHeader);
-
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      console.log('❌ No token or invalid format');
       return errorResponse(res, 401, 'No token provided. Please login');
     }
 
     // Extract token
     const token = authHeader.split(' ')[1];
-    console.log('Token preview:', token ? token.substring(0, 20) + '...' : 'null');
 
     // Verify token
     const decoded = verifyToken(token);
-    console.log('✅ Token decoded:', { id: decoded.id, exp: decoded.exp });
 
     // Check if user still exists and is active
     const user = await prisma.user.findUnique({
@@ -33,7 +28,11 @@ const authenticate = async (req, res, next) => {
         id: true,
         email: true,
         username: true,
+        firstName: true,
+        lastName: true,
         isActive: true,
+        businessId: true,
+        locationId: true,
         roleId: true,
         role: {
           select: {
@@ -41,26 +40,73 @@ const authenticate = async (req, res, next) => {
             name: true,
             permissions: true
           }
+        },
+        business: {
+          select: {
+            id: true,
+            businessName: true,
+            businessType: true,
+            planTier: true,
+            subscriptionStatus: true,
+            isActive: true
+          }
         }
       }
     });
 
     if (!user) {
-      console.log('❌ User not found');
       return errorResponse(res, 401, 'User no longer exists');
     }
 
     if (!user.isActive) {
-      console.log('❌ User inactive');
       return errorResponse(res, 401, 'Account is deactivated');
     }
 
-    console.log('✅ Auth successful:', user.username);
+    // Check if the company's subscription/account is suspended (except for SUPER_ADMIN)
+    if (
+      user.role.name !== 'SUPER_ADMIN' &&
+      user.business &&
+      (!user.business.isActive || user.business.subscriptionStatus === 'SUSPENDED')
+    ) {
+      return errorResponse(
+        res,
+        403,
+        'Your company account is currently suspended. Please contact support.'
+      );
+    }
+
+    // Determine active businessId for this request
+    let activeBusinessId = user.businessId || decoded.businessId || null;
+
+    // Platform owner (SUPER_ADMIN) can optionally scope to a specific company via header
+    if (user.role.name === 'SUPER_ADMIN' && req.headers['x-business-id']) {
+      activeBusinessId = req.headers['x-business-id'];
+    }
+
+    // Fallback for legacy seeded users without businessId
+    if (!activeBusinessId) {
+      const firstBusiness = await prisma.businessConfig.findFirst({
+        select: { id: true }
+      });
+      if (firstBusiness) {
+        activeBusinessId = firstBusiness.id;
+      }
+    }
+
+    user.businessId = activeBusinessId;
 
     // Attach user to request object
     req.user = user;
-    
-    next();
+
+    // Run downstream route handlers inside the tenant context
+    return runWithTenant(
+      {
+        businessId: activeBusinessId,
+        userId: user.id,
+        roleName: user.role.name
+      },
+      () => next()
+    );
   } catch (error) {
     console.error('❌ Authentication error:', error.message);
     return errorResponse(res, 401, 'Invalid or expired token');
@@ -81,8 +127,8 @@ const authorize = (...allowedRoles) => {
 
     if (!allowedRoles.includes(userRole)) {
       return errorResponse(
-        res, 
-        403, 
+        res,
+        403,
         `Access denied. Required roles: ${allowedRoles.join(', ')}`
       );
     }
@@ -101,18 +147,18 @@ const checkPermission = (permission) => {
       return errorResponse(res, 401, 'User not authenticated');
     }
 
-    const userPermissions = req.user.role.permissions;
+    const userPermissions = req.user.role.permissions || [];
 
-    // SUPER_ADMIN has all permissions
-    if (req.user.role.name === 'SUPER_ADMIN') {
+    // SUPER_ADMIN and company ADMIN have full company operational permissions
+    if (req.user.role.name === 'SUPER_ADMIN' || req.user.role.name === 'ADMIN') {
       return next();
     }
 
     // Check if user has the required permission
     if (!userPermissions.includes(permission)) {
       return errorResponse(
-        res, 
-        403, 
+        res,
+        403,
         `Access denied. Required permission: ${permission}`
       );
     }

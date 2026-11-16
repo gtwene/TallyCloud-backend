@@ -1,7 +1,5 @@
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../config/database');
 const OpenAI = require('openai');
-
-const prisma = new PrismaClient();
 
 // Initialize OpenAI
 const openai = new OpenAI({

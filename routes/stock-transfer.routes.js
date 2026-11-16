@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const stockTransferService = require('../services/stock-transfer.service');
 const { authenticate, checkPermission } = require('../middlewares/auth');
+const { checkPlanFeature } = require('../middlewares/planLimits');
 
 // Get all transfers
 router.get('/', authenticate, async (req, res) => {
@@ -26,7 +27,12 @@ router.get('/:id', authenticate, async (req, res) => {
 });
 
 // Create transfer
-router.post('/', authenticate, checkPermission('manage_inventory'), async (req, res) => {
+router.post(
+  '/',
+  authenticate,
+  checkPermission('manage_inventory'),
+  checkPlanFeature('stockTransfers', 'Multi-Branch Stock Transfers'),
+  async (req, res) => {
   try {
     const transfer = await stockTransferService.createTransfer(req.body, req.user.id);
     res.status(201).json({ 

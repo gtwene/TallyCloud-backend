@@ -1,15 +1,40 @@
 const prisma = require('../config/database');
+const { runWithTenant } = require('../utils/tenantContext');
+const { PLAN_TIERS, getPlanDefaults } = require('../utils/planConfig');
+
+const slugifyCompany = (name) => {
+  if (!name) return 'workspace';
+  const slug = String(name)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'workspace';
+};
 
 class BusinessService {
+  slugify(name) {
+    return slugifyCompany(name);
+  }
   /**
-   * Get business configuration
-   * @returns {Object} Business configuration
+   * Get business configuration for the active tenant
+   * @returns {Object} Business configuration with usage counts and monthly sales count
    */
   async getBusinessConfig() {
-    // Get the first (and should be only) business config
-    let businessConfig = await prisma.businessConfig.findFirst();
+    let businessConfig = await prisma.businessConfig.findFirst({
+      include: {
+        _count: {
+          select: {
+            products: true,
+            users: true,
+            locations: true,
+            sales: true
+          }
+        }
+      }
+    });
 
-    // If no config exists, create a default one
+    // If no config exists (e.g. fresh DB), create a default one
     if (!businessConfig) {
       businessConfig = await prisma.businessConfig.create({
         data: {
@@ -20,24 +45,148 @@ class BusinessService {
           country: 'Ghana',
           dateFormat: 'DD/MM/YYYY',
           timeFormat: '12h',
+          planTier: 'FREE',
+          subscriptionStatus: 'ACTIVE',
+          maxProducts: 30,
+          maxUsers: 2,
+          maxLocations: 1,
+          maxMonthlySales: 150,
           isActive: true
+        },
+        include: {
+          _count: {
+            select: {
+              products: true,
+              users: true,
+              locations: true,
+              sales: true
+            }
+          }
         }
       });
     }
 
-    return businessConfig;
+    // Count this calendar month's sales for this business
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    const monthlySalesCount = await prisma.sale.count({
+      where: {
+        createdAt: { gte: startOfMonth }
+      }
+    });
+
+    const planDef = getPlanDefaults(businessConfig.planTier);
+
+    return {
+      ...businessConfig,
+      slug: slugifyCompany(businessConfig.businessName),
+      monthlySalesCount,
+      planFeatures: planDef.features,
+      planDetails: planDef
+    };
   }
 
   /**
-   * Update business configuration
+   * Public Lookup: Find a company workspace by its URL slug or ID
+   * @param {String} slug
+   */
+  async getPublicWorkspaceBySlug(slug) {
+    if (!slug) return null;
+    const normalizedSlug = slugifyCompany(slug);
+
+    return runWithTenant({ bypassTenant: true }, async () => {
+      const businesses = await prisma.businessConfig.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          businessName: true,
+          businessType: true,
+          logo: true,
+          city: true,
+          country: true,
+          currency: true,
+          planTier: true
+        },
+        orderBy: { createdAt: 'asc' }
+      });
+
+      const matched = businesses.find(
+        (b) =>
+          b.id === slug ||
+          slugifyCompany(b.businessName) === normalizedSlug
+      );
+
+      if (!matched) return null;
+
+      return {
+        ...matched,
+        slug: slugifyCompany(matched.businessName)
+      };
+    });
+  }
+
+  /**
+   * Get detailed subscription usage & available plans catalog for the active company
+   */
+  async getSubscriptionUsage() {
+    const business = await this.getBusinessConfig();
+    const planDef = getPlanDefaults(business.planTier);
+
+    const maxProducts = business.maxProducts || planDef.maxProducts;
+    const maxUsers = business.maxUsers || planDef.maxUsers;
+    const maxLocations = business.maxLocations || planDef.maxLocations;
+    const maxMonthlySales = business.maxMonthlySales || planDef.maxMonthlySales;
+
+    const usedProducts = business._count?.products || 0;
+    const usedUsers = business._count?.users || 0;
+    const usedLocations = business._count?.locations || 0;
+    const usedMonthlySales = business.monthlySalesCount || 0;
+
+    return {
+      businessId: business.id,
+      businessName: business.businessName,
+      planTier: business.planTier,
+      subscriptionStatus: business.subscriptionStatus,
+      currentPlan: planDef,
+      features: planDef.features,
+      usage: {
+        products: {
+          used: usedProducts,
+          limit: maxProducts,
+          percentage: Math.min(100, Math.round((usedProducts / maxProducts) * 100)),
+          isReached: usedProducts >= maxProducts
+        },
+        users: {
+          used: usedUsers,
+          limit: maxUsers,
+          percentage: Math.min(100, Math.round((usedUsers / maxUsers) * 100)),
+          isReached: usedUsers >= maxUsers
+        },
+        locations: {
+          used: usedLocations,
+          limit: maxLocations,
+          percentage: Math.min(100, Math.round((usedLocations / maxLocations) * 100)),
+          isReached: usedLocations >= maxLocations
+        },
+        monthlySales: {
+          used: usedMonthlySales,
+          limit: maxMonthlySales,
+          percentage: Math.min(100, Math.round((usedMonthlySales / maxMonthlySales) * 100)),
+          isReached: usedMonthlySales >= maxMonthlySales
+        }
+      },
+      availablePlans: Object.values(PLAN_TIERS)
+    };
+  }
+
+  /**
+   * Update business configuration for the active tenant
    * @param {Object} updateData - Data to update
    * @returns {Object} Updated business configuration
    */
   async updateBusinessConfig(updateData) {
-    // Get existing config
     let businessConfig = await this.getBusinessConfig();
 
-    // Update the configuration
     businessConfig = await prisma.businessConfig.update({
       where: { id: businessConfig.id },
       data: updateData
@@ -47,20 +196,126 @@ class BusinessService {
   }
 
   /**
+   * Platform Owner (SUPER_ADMIN): Get all registered companies and their usage stats
+   */
+  async getAllBusinesses() {
+    return runWithTenant({ bypassTenant: true }, async () => {
+      const businesses = await prisma.businessConfig.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          users: {
+            where: {
+              role: { name: 'ADMIN' }
+            },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              username: true,
+              phone: true
+            },
+            take: 1
+          },
+          _count: {
+            select: {
+              users: true,
+              products: true,
+              locations: true,
+              sales: true
+            }
+          }
+        }
+      });
+
+      return {
+        businesses,
+        availablePlans: Object.values(PLAN_TIERS)
+      };
+    });
+  }
+
+  /**
+   * Platform Owner (SUPER_ADMIN): Update a company's plan tier, limits, or active status
+   */
+  async updateBusinessPlan(businessId, planData) {
+    return runWithTenant({ bypassTenant: true }, async () => {
+      const {
+        planTier,
+        subscriptionStatus,
+        maxProducts,
+        maxUsers,
+        maxLocations,
+        maxMonthlySales,
+        isActive,
+        applyTierDefaults
+      } = planData;
+
+      const tierDefaults = planTier ? getPlanDefaults(planTier) : null;
+
+      const dataToUpdate = {};
+      if (planTier !== undefined) dataToUpdate.planTier = planTier;
+      if (subscriptionStatus !== undefined) dataToUpdate.subscriptionStatus = subscriptionStatus;
+      if (isActive !== undefined) dataToUpdate.isActive = Boolean(isActive);
+
+      if (applyTierDefaults && tierDefaults) {
+        dataToUpdate.maxProducts = tierDefaults.maxProducts;
+        dataToUpdate.maxUsers = tierDefaults.maxUsers;
+        dataToUpdate.maxLocations = tierDefaults.maxLocations;
+        dataToUpdate.maxMonthlySales = tierDefaults.maxMonthlySales;
+      } else {
+        if (maxProducts !== undefined) dataToUpdate.maxProducts = Number(maxProducts);
+        if (maxUsers !== undefined) dataToUpdate.maxUsers = Number(maxUsers);
+        if (maxLocations !== undefined) dataToUpdate.maxLocations = Number(maxLocations);
+        if (maxMonthlySales !== undefined) dataToUpdate.maxMonthlySales = Number(maxMonthlySales);
+      }
+
+      return prisma.businessConfig.update({
+        where: { id: businessId },
+        data: dataToUpdate,
+        include: {
+          users: {
+            where: {
+              role: { name: 'ADMIN' }
+            },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              username: true,
+              phone: true
+            },
+            take: 1
+          },
+          _count: {
+            select: {
+              users: true,
+              products: true,
+              locations: true,
+              sales: true
+            }
+          }
+        }
+      });
+    });
+  }
+
+  /**
    * Get business types
    * @returns {Array} Available business types
    */
   getBusinessTypes() {
     return [
-      { value: 'COFFEE_SHOP', label: 'Coffee Shop', icon: '☕' },
-      { value: 'BOBA_TEA', label: 'Boba Tea Shop', icon: '🧋' },
-      { value: 'SUPERMARKET', label: 'Supermarket', icon: '🏪' },
-      { value: 'PHARMACY', label: 'Pharmacy', icon: '💊' },
-      { value: 'RESTAURANT', label: 'Restaurant', icon: '🍽️' },
-      { value: 'RETAIL', label: 'Retail Store', icon: '🏬' },
-      { value: 'GROCERY', label: 'Grocery Store', icon: '🛒' },
-      { value: 'BAKERY', label: 'Bakery', icon: '🥖' },
-      { value: 'OTHER', label: 'Other', icon: '🏢' }
+      { value: 'COFFEE_SHOP', label: 'Coffee Shop', icon: 'local_cafe' },
+      { value: 'BOBA_TEA', label: 'Beverage & Tea', icon: 'local_drink' },
+      { value: 'SUPERMARKET', label: 'Supermarket', icon: 'storefront' },
+      { value: 'PHARMACY', label: 'Pharmacy', icon: 'local_pharmacy' },
+      { value: 'RESTAURANT', label: 'Restaurant', icon: 'restaurant' },
+      { value: 'RETAIL', label: 'Retail Store', icon: 'shopping_bag' },
+      { value: 'GROCERY', label: 'Grocery Store', icon: 'shopping_cart' },
+      { value: 'BAKERY', label: 'Bakery', icon: 'bakery_dining' },
+      { value: 'OTHER', label: 'General Business', icon: 'business' }
     ];
   }
 

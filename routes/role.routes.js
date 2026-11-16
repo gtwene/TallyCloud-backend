@@ -9,16 +9,19 @@ const {
   roleIdValidator
 } = require('../validators/role.validator');
 
-// All routes require authentication and SUPER_ADMIN role
+// All routes require authentication
 router.use(authenticate);
-router.use(authorize('SUPER_ADMIN'));
 
 /**
  * @route   GET /api/v1/roles/permissions/available
  * @desc    Get all available permissions
- * @access  Private (SUPER_ADMIN)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
-router.get('/permissions/available', roleController.getAvailablePermissions);
+router.get(
+  '/permissions/available',
+  authorize('SUPER_ADMIN', 'ADMIN'),
+  roleController.getAvailablePermissions
+);
 
 /**
  * @route   POST /api/v1/roles
@@ -27,6 +30,7 @@ router.get('/permissions/available', roleController.getAvailablePermissions);
  */
 router.post(
   '/',
+  authorize('SUPER_ADMIN'),
   createRoleValidator,
   validate,
   roleController.createRole
@@ -34,18 +38,23 @@ router.post(
 
 /**
  * @route   GET /api/v1/roles
- * @desc    Get all roles with pagination
- * @access  Private (SUPER_ADMIN)
+ * @desc    Get all roles with pagination (ADMIN sees company-assignable roles, SUPER_ADMIN sees all)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
-router.get('/', roleController.getAllRoles);
+router.get(
+  '/',
+  authorize('SUPER_ADMIN', 'ADMIN'),
+  roleController.getAllRoles
+);
 
 /**
  * @route   GET /api/v1/roles/:id
  * @desc    Get role by ID
- * @access  Private (SUPER_ADMIN)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.get(
   '/:id',
+  authorize('SUPER_ADMIN', 'ADMIN'),
   roleIdValidator,
   validate,
   roleController.getRoleById
@@ -58,6 +67,7 @@ router.get(
  */
 router.put(
   '/:id',
+  authorize('SUPER_ADMIN'),
   updateRoleValidator,
   validate,
   roleController.updateRole
@@ -70,6 +80,7 @@ router.put(
  */
 router.delete(
   '/:id',
+  authorize('SUPER_ADMIN'),
   roleIdValidator,
   validate,
   roleController.deleteRole

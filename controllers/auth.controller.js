@@ -3,6 +3,52 @@ const { successResponse, errorResponse } = require('../utils/response');
 
 class AuthController {
   /**
+   * Get public setup options for company registration
+   * GET /api/v1/auth/setup-options
+   */
+  getSetupOptions(req, res) {
+    try {
+      const options = authService.getSetupOptions();
+      return successResponse(res, 200, 'Setup options retrieved successfully', options);
+    } catch (error) {
+      console.error('Get setup options error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Get public company workspace info by slug
+   * GET /api/v1/auth/workspace/:slug
+   */
+  async getWorkspaceBySlug(req, res) {
+    try {
+      const { slug } = req.params;
+      const workspace = await authService.getWorkspaceBySlug(slug);
+      if (!workspace) {
+        return errorResponse(res, 404, 'Company workspace not found');
+      }
+      return successResponse(res, 200, 'Workspace retrieved successfully', { workspace });
+    } catch (error) {
+      console.error('Get workspace by slug error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Self-service company + owner account registration
+   * POST /api/v1/auth/register-business
+   */
+  async registerBusiness(req, res) {
+    try {
+      const result = await authService.registerBusiness(req.body);
+      return successResponse(res, 201, 'Company workspace created successfully', result);
+    } catch (error) {
+      console.error('Register business error:', error);
+      return errorResponse(res, 400, error.message);
+    }
+  }
+
+  /**
    * Register new user
    * POST /api/v1/auth/register
    */
@@ -69,8 +115,6 @@ class AuthController {
    * POST /api/v1/auth/logout
    */
   async logout(req, res) {
-    // Since we're using JWT, logout is handled client-side by removing the token
-    // This endpoint is here for consistency and can be used for logging purposes
     return successResponse(res, 200, 'Logout successful');
   }
 }

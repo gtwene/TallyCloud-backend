@@ -4,15 +4,42 @@ const authController = require('../controllers/auth.controller');
 const { authenticate } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const {
+  registerBusinessValidator,
   registerValidator,
   loginValidator,
   changePasswordValidator
 } = require('../validators/auth.validator');
 
 /**
+ * @route   GET /api/v1/auth/setup-options
+ * @desc    Get public setup options (business types, currencies, timezones)
+ * @access  Public
+ */
+router.get('/setup-options', authController.getSetupOptions);
+
+/**
+ * @route   GET /api/v1/auth/workspace/:slug
+ * @desc    Get public company workspace profile by URL slug
+ * @access  Public
+ */
+router.get('/workspace/:slug', authController.getWorkspaceBySlug);
+
+/**
+ * @route   POST /api/v1/auth/register-business
+ * @desc    Self-service company and owner account registration
+ * @access  Public
+ */
+router.post(
+  '/register-business',
+  registerBusinessValidator,
+  validate,
+  authController.registerBusiness
+);
+
+/**
  * @route   POST /api/v1/auth/register
  * @desc    Register a new user
- * @access  Public (but typically only SUPER_ADMIN should create users in production)
+ * @access  Public
  */
 router.post(
   '/register',

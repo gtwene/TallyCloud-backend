@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const userController = require('../controllers/user.controller');
 const { authenticate, authorize } = require('../middlewares/auth');
+const { checkUserLimit } = require('../middlewares/planLimits');
 const validate = require('../middlewares/validate');
 const {
   createUserValidator,
@@ -21,6 +22,7 @@ router.use(authenticate);
 router.post(
   '/',
   authorize('SUPER_ADMIN', 'ADMIN'),
+  checkUserLimit,
   createUserValidator,
   validate,
   userController.createUser
@@ -68,11 +70,11 @@ router.put(
 /**
  * @route   DELETE /api/v1/users/:id
  * @desc    Delete user
- * @access  Private (SUPER_ADMIN)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.delete(
   '/:id',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   userIdValidator,
   validate,
   userController.deleteUser

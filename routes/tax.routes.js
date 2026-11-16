@@ -30,11 +30,11 @@ router.post('/calculate', taxController.calculateProductTax);
 /**
  * @route   POST /api/v1/tax-rules
  * @desc    Create a new tax rule
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.post(
   '/',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   createTaxRuleValidator,
   validate,
   taxController.createTaxRule
@@ -62,11 +62,11 @@ router.get(
 /**
  * @route   PUT /api/v1/tax-rules/:id
  * @desc    Update tax rule
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.put(
   '/:id',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   updateTaxRuleValidator,
   validate,
   taxController.updateTaxRule
@@ -75,11 +75,11 @@ router.put(
 /**
  * @route   DELETE /api/v1/tax-rules/:id
  * @desc    Delete tax rule
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.delete(
   '/:id',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   taxRuleIdValidator,
   validate,
   taxController.deleteTaxRule
@@ -88,11 +88,11 @@ router.delete(
 /**
  * @route   POST /api/v1/tax-rules/:id/assign
  * @desc    Assign tax rule to products
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.post(
   '/:id/assign',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   assignTaxToProductsValidator,
   validate,
   taxController.assignTaxToProducts
@@ -101,11 +101,11 @@ router.post(
 /**
  * @route   POST /api/v1/tax-rules/:id/remove
  * @desc    Remove tax rule from products
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.post(
   '/:id/remove',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   assignTaxToProductsValidator,
   validate,
   taxController.removeTaxFromProducts

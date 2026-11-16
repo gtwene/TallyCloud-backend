@@ -1,9 +1,8 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/database');
 
 /**
  * Analytics Service
- * Simple statistical predictions (can upgrade to ML later)
+ * Tenant-scoped, PostgreSQL-compatible analytics & statistical predictions
  */
 class AnalyticsService {
   /**
@@ -14,43 +13,31 @@ class AnalyticsService {
       const start = startDate ? new Date(startDate) : new Date(new Date().setHours(0, 0, 0, 0));
       const end = endDate ? new Date(endDate) : new Date(new Date().setHours(23, 59, 59, 999));
 
-      // Total sales
-      const totalSales = await prisma.sale.count({
+      const sales = await prisma.sale.findMany({
         where: {
           createdAt: { gte: start, lte: end },
           paymentStatus: 'COMPLETED'
+        },
+        select: {
+          totalAmount: true,
+          saleItems: {
+            select: { quantity: true }
+          }
         }
       });
 
-      // Total revenue
-      const revenue = await prisma.sale.aggregate({
-        where: {
-          createdAt: { gte: start, lte: end },
-          paymentStatus: 'COMPLETED'
-        },
-        _sum: { totalAmount: true }
-      });
-
-      // Total items sold
-      const itemsSold = await prisma.saleItem.aggregate({
-        where: {
-          sale: {
-            createdAt: { gte: start, lte: end },
-            paymentStatus: 'COMPLETED'
-          }
-        },
-        _sum: { quantity: true }
-      });
-
-      // Average sale value
-      const avgSaleValue = totalSales > 0 
-        ? parseFloat(revenue._sum.totalAmount || 0) / totalSales 
-        : 0;
+      const totalSales = sales.length;
+      const totalRevenue = sales.reduce((sum, s) => sum + parseFloat(s.totalAmount || 0), 0);
+      const totalItems = sales.reduce(
+        (sum, s) => sum + s.saleItems.reduce((isum, i) => isum + (i.quantity || 0), 0),
+        0
+      );
+      const avgSaleValue = totalSales > 0 ? totalRevenue / totalSales : 0;
 
       return {
         totalSales,
-        totalRevenue: parseFloat(revenue._sum.totalAmount || 0),
-        totalItems: parseInt(itemsSold._sum.quantity || 0),
+        totalRevenue,
+        totalItems,
         averageSaleValue: avgSaleValue,
         period: { start, end }
       };
@@ -66,16 +53,14 @@ class AnalyticsService {
   async getTodayForecast() {
     try {
       const today = new Date();
-      const dayOfWeek = today.getDay(); // 0 = Sunday, 1 = Monday, etc.
       const currentHour = today.getHours();
 
-      // Get same day of week for last 4 weeks
       const forecasts = [];
       for (let i = 1; i <= 4; i++) {
         const pastDate = new Date(today);
-        pastDate.setDate(pastDate.getDate() - (7 * i));
+        pastDate.setDate(pastDate.getDate() - 7 * i);
         pastDate.setHours(0, 0, 0, 0);
-        
+
         const endDate = new Date(pastDate);
         endDate.setHours(23, 59, 59, 999);
 
@@ -94,12 +79,13 @@ class AnalyticsService {
         });
       }
 
-      // Calculate average
       const avgRevenue = forecasts.reduce((sum, f) => sum + f.revenue, 0) / forecasts.length;
-      const avgTransactions = Math.round(forecasts.reduce((sum, f) => sum + f.transactions, 0) / forecasts.length);
+      const avgTransactions = Math.round(
+        forecasts.reduce((sum, f) => sum + f.transactions, 0) / forecasts.length
+      );
 
-      // Get today's sales so far
-      const todayStart = new Date(today.setHours(0, 0, 0, 0));
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
       const now = new Date();
 
       const todaySales = await prisma.sale.aggregate({
@@ -114,28 +100,26 @@ class AnalyticsService {
       const currentRevenue = parseFloat(todaySales._sum.totalAmount || 0);
       const currentTransactions = todaySales._count;
 
-      // Simple prediction: if we're at hour X, forecast based on progress
-      const hoursElapsed = currentHour;
+      const hoursElapsed = Math.max(1, currentHour);
       const totalHours = 24;
       const progressPercentage = hoursElapsed / totalHours;
-      
+
       let forecastedRevenue = avgRevenue;
       if (progressPercentage > 0 && currentRevenue > 0) {
-        // Adjust forecast based on current performance
         const currentPace = currentRevenue / progressPercentage;
-        forecastedRevenue = (currentPace + avgRevenue) / 2; // Average between pace and historical
+        forecastedRevenue = (currentPace + avgRevenue) / 2;
       }
 
       return {
-        forecastedRevenue: forecastedRevenue,
+        forecastedRevenue,
         forecastedTransactions: avgTransactions,
-        currentRevenue: currentRevenue,
-        currentTransactions: currentTransactions,
+        currentRevenue,
+        currentTransactions,
         confidence: forecasts.length >= 3 ? 85 : 65,
         peakHours: await this.getPeakHours(7),
         progress: {
-          percentage: Math.round((currentRevenue / forecastedRevenue) * 100),
-          hoursElapsed: hoursElapsed,
+          percentage: forecastedRevenue > 0 ? Math.round((currentRevenue / forecastedRevenue) * 100) : 0,
+          hoursElapsed,
           hoursRemaining: totalHours - hoursElapsed
         }
       };
@@ -151,40 +135,68 @@ class AnalyticsService {
   async getTopSellingProducts(limit = 10, days = 30) {
     try {
       const startDate = new Date();
-      startDate.setDate(startDate.getDate() - days);
+      startDate.setDate(startDate.getDate() - Number(days));
 
-      const topProducts = await prisma.$queryRawUnsafe(`
-        SELECT 
-          si.productId,
-          p.name as productName,
-          p.sellingPrice as price,
-          p.image,
-          p.currentStock,
-          SUM(si.quantity) as totalSold,
-          SUM(si.totalAmount) as totalRevenue,
-          COUNT(DISTINCT si.saleId) as numberOfSales
-        FROM sale_items si
-        INNER JOIN products p ON si.productId = p.id
-        INNER JOIN sales s ON si.saleId = s.id
-        WHERE s.createdAt >= ?
-          AND s.paymentStatus = 'COMPLETED'
-          AND p.isActive = 1
-        GROUP BY si.productId, p.name, p.sellingPrice, p.image, p.currentStock
-        ORDER BY totalSold DESC
-        LIMIT ?
-      `, startDate, limit);
+      const sales = await prisma.sale.findMany({
+        where: {
+          createdAt: { gte: startDate },
+          paymentStatus: 'COMPLETED'
+        },
+        select: {
+          id: true,
+          saleItems: {
+            include: {
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  sellingPrice: true,
+                  image: true,
+                  currentStock: true,
+                  isActive: true
+                }
+              }
+            }
+          }
+        }
+      });
 
-      return topProducts.map(product => ({
-        productId: product.productId,
-        productName: product.productName,
-        price: parseFloat(product.price),
-        image: product.image,
-        currentStock: parseInt(product.currentStock),
-        totalSold: parseInt(product.totalSold),
-        totalRevenue: parseFloat(product.totalRevenue),
-        numberOfSales: parseInt(product.numberOfSales),
-        averagePerSale: parseFloat(product.totalSold) / parseInt(product.numberOfSales)
-      }));
+      const map = {};
+      for (const sale of sales) {
+        for (const item of sale.saleItems) {
+          if (!item.product || !item.product.isActive) continue;
+          if (!map[item.productId]) {
+            map[item.productId] = {
+              productId: item.product.id,
+              productName: item.product.name,
+              price: parseFloat(item.product.sellingPrice),
+              image: item.product.image,
+              currentStock: item.product.currentStock,
+              totalSold: 0,
+              totalRevenue: 0,
+              saleIds: new Set()
+            };
+          }
+          map[item.productId].totalSold += item.quantity;
+          map[item.productId].totalRevenue += parseFloat(item.totalAmount || 0);
+          map[item.productId].saleIds.add(sale.id);
+        }
+      }
+
+      return Object.values(map)
+        .sort((a, b) => b.totalSold - a.totalSold)
+        .slice(0, Number(limit) || 10)
+        .map((p) => ({
+          productId: p.productId,
+          productName: p.productName,
+          price: p.price,
+          image: p.image,
+          currentStock: p.currentStock,
+          totalSold: p.totalSold,
+          totalRevenue: p.totalRevenue,
+          numberOfSales: p.saleIds.size,
+          averagePerSale: p.saleIds.size > 0 ? p.totalSold / p.saleIds.size : 0
+        }));
     } catch (error) {
       console.error('Get top selling products error:', error);
       throw error;
@@ -197,40 +209,51 @@ class AnalyticsService {
   async getSlowMovingProducts(limit = 10, days = 30) {
     try {
       const startDate = new Date();
-      startDate.setDate(startDate.getDate() - days);
+      startDate.setDate(startDate.getDate() - Number(days));
 
-      const slowMovers = await prisma.$queryRawUnsafe(`
-        SELECT 
-          p.id as productId,
-          p.name as productName,
-          p.sellingPrice as price,
-          p.image,
-          p.currentStock,
-          COALESCE(SUM(si.quantity), 0) as totalSold,
-          COUNT(DISTINCT si.saleId) as numberOfSales
-        FROM products p
-        LEFT JOIN sale_items si ON p.id = si.productId 
-          AND si.createdAt >= ?
-        WHERE p.isActive = 1
-          AND p.trackInventory = 1
-          AND p.currentStock > 0
-        GROUP BY p.id, p.name, p.sellingPrice, p.image, p.currentStock
-        HAVING totalSold < 5
-        ORDER BY totalSold ASC, p.currentStock DESC
-        LIMIT ?
-      `, startDate, limit);
+      const products = await prisma.product.findMany({
+        where: {
+          isActive: true,
+          trackInventory: true,
+          currentStock: { gt: 0 }
+        },
+        include: {
+          saleItems: {
+            where: {
+              createdAt: { gte: startDate }
+            },
+            select: {
+              quantity: true,
+              saleId: true
+            }
+          }
+        }
+      });
 
-      return slowMovers.map(product => ({
-        productId: product.productId,
-        productName: product.productName,
-        price: parseFloat(product.price),
-        image: product.image,
-        currentStock: parseInt(product.currentStock),
-        totalSold: parseInt(product.totalSold || 0),
-        numberOfSales: parseInt(product.numberOfSales || 0),
-        daysInStock: days,
-        recommendation: this.getSlowMoverRecommendation(product)
-      }));
+      const slowMovers = products
+        .map((p) => {
+          const totalSold = p.saleItems.reduce((sum, si) => sum + si.quantity, 0);
+          const numberOfSales = new Set(p.saleItems.map((si) => si.saleId)).size;
+          return {
+            productId: p.id,
+            productName: p.name,
+            price: parseFloat(p.sellingPrice),
+            image: p.image,
+            currentStock: p.currentStock,
+            totalSold,
+            numberOfSales,
+            daysInStock: Number(days),
+            recommendation: this.getSlowMoverRecommendation({
+              totalSold,
+              currentStock: p.currentStock
+            })
+          };
+        })
+        .filter((p) => p.totalSold < 5)
+        .sort((a, b) => a.totalSold - b.totalSold || b.currentStock - a.currentStock)
+        .slice(0, Number(limit) || 10);
+
+      return slowMovers;
     } catch (error) {
       console.error('Get slow moving products error:', error);
       throw error;
@@ -260,14 +283,10 @@ class AnalyticsService {
    */
   async getLowStockProducts() {
     try {
-      const lowStock = await prisma.product.findMany({
+      const products = await prisma.product.findMany({
         where: {
           isActive: true,
-          trackInventory: true,
-          OR: [
-            { currentStock: { lte: prisma.raw('minStock') } },
-            { currentStock: { lt: 10 } }
-          ]
+          trackInventory: true
         },
         select: {
           id: true,
@@ -285,7 +304,11 @@ class AnalyticsService {
         }
       });
 
-      return lowStock.map(product => ({
+      const lowStock = products.filter(
+        (p) => p.currentStock <= p.minStock || p.currentStock < 10
+      );
+
+      return lowStock.map((product) => ({
         productId: product.id,
         productName: product.name,
         sku: product.sku,
@@ -319,25 +342,30 @@ class AnalyticsService {
   async getSalesByHour(days = 7) {
     try {
       const startDate = new Date();
-      startDate.setDate(startDate.getDate() - days);
+      startDate.setDate(startDate.getDate() - Number(days));
 
-      const salesByHour = await prisma.$queryRawUnsafe(`
-        SELECT 
-          HOUR(createdAt) as hour,
-          COUNT(*) as salesCount,
-          SUM(totalAmount) as revenue
-        FROM sales
-        WHERE createdAt >= ?
-          AND paymentStatus = 'COMPLETED'
-        GROUP BY HOUR(createdAt)
-        ORDER BY hour
-      `, startDate);
+      const sales = await prisma.sale.findMany({
+        where: {
+          createdAt: { gte: startDate },
+          paymentStatus: 'COMPLETED'
+        },
+        select: {
+          createdAt: true,
+          totalAmount: true
+        }
+      });
 
-      return salesByHour.map(item => ({
-        hour: parseInt(item.hour),
-        salesCount: parseInt(item.salesCount),
-        revenue: parseFloat(item.revenue)
-      }));
+      const hourBuckets = {};
+      for (const sale of sales) {
+        const hour = new Date(sale.createdAt).getHours();
+        if (!hourBuckets[hour]) {
+          hourBuckets[hour] = { hour, salesCount: 0, revenue: 0 };
+        }
+        hourBuckets[hour].salesCount += 1;
+        hourBuckets[hour].revenue += parseFloat(sale.totalAmount || 0);
+      }
+
+      return Object.values(hourBuckets).sort((a, b) => a.hour - b.hour);
     } catch (error) {
       console.error('Get sales by hour error:', error);
       throw error;
@@ -350,20 +378,18 @@ class AnalyticsService {
   async getPeakHours(days = 7) {
     try {
       const salesByHour = await this.getSalesByHour(days);
-      
-      if (salesByHour.length === 0) return '12pm-2pm'; // Default
+      if (salesByHour.length === 0) return '12pm-2pm';
 
-      // Find top 3 hours
-      const sorted = salesByHour.sort((a, b) => b.salesCount - a.salesCount);
-      const topHours = sorted.slice(0, 3).map(s => s.hour);
+      const sorted = [...salesByHour].sort((a, b) => b.salesCount - a.salesCount);
+      const topHours = sorted.slice(0, 3).map((s) => s.hour);
 
-      // Format as time range
       const min = Math.min(...topHours);
       const max = Math.max(...topHours);
 
-      const formatHour = (h) => h === 0 ? '12am' : h === 12 ? '12pm' : h > 12 ? `${h-12}pm` : `${h}am`;
-      
-      return `${formatHour(min)}-${formatHour(max + 1)}`;
+      const formatHour = (h) =>
+        h === 0 ? '12am' : h === 12 ? '12pm' : h > 12 ? `${h - 12}pm` : `${h}am`;
+
+      return `${formatHour(min)}-${formatHour((max + 1) % 24)}`;
     } catch (error) {
       return '12pm-2pm';
     }
@@ -375,25 +401,31 @@ class AnalyticsService {
   async getSalesTrends(days = 30) {
     try {
       const startDate = new Date();
-      startDate.setDate(startDate.getDate() - days);
+      startDate.setDate(startDate.getDate() - Number(days));
 
-      const dailySales = await prisma.$queryRawUnsafe(`
-        SELECT 
-          DATE(createdAt) as date,
-          COUNT(*) as transactions,
-          SUM(totalAmount) as revenue
-        FROM sales
-        WHERE createdAt >= ?
-          AND paymentStatus = 'COMPLETED'
-        GROUP BY DATE(createdAt)
-        ORDER BY date
-      `, startDate);
+      const sales = await prisma.sale.findMany({
+        where: {
+          createdAt: { gte: startDate },
+          paymentStatus: 'COMPLETED'
+        },
+        select: {
+          createdAt: true,
+          totalAmount: true
+        },
+        orderBy: { createdAt: 'asc' }
+      });
 
-      return dailySales.map(item => ({
-        date: item.date,
-        transactions: parseInt(item.transactions),
-        revenue: parseFloat(item.revenue)
-      }));
+      const dateMap = {};
+      for (const sale of sales) {
+        const dateKey = new Date(sale.createdAt).toISOString().split('T')[0];
+        if (!dateMap[dateKey]) {
+          dateMap[dateKey] = { date: dateKey, transactions: 0, revenue: 0 };
+        }
+        dateMap[dateKey].transactions += 1;
+        dateMap[dateKey].revenue += parseFloat(sale.totalAmount || 0);
+      }
+
+      return Object.values(dateMap);
     } catch (error) {
       console.error('Get sales trends error:', error);
       throw error;
@@ -405,9 +437,8 @@ class AnalyticsService {
    */
   async getRevenueForecast(days = 7) {
     try {
-      // Get last 30 days average
       const last30Days = await this.getSalesTrends(30);
-      
+
       if (last30Days.length === 0) {
         return { forecastedRevenue: 0, confidence: 0, dailyAverage: 0 };
       }
@@ -416,17 +447,16 @@ class AnalyticsService {
       const dailyAverage = totalRevenue / last30Days.length;
       const forecastedRevenue = dailyAverage * days;
 
-      // Calculate confidence based on data consistency
-      const revenues = last30Days.map(d => d.revenue);
+      const revenues = last30Days.map((d) => d.revenue);
       const stdDev = this.calculateStdDev(revenues);
-      const coefficient = stdDev / dailyAverage;
-      const confidence = Math.max(50, Math.min(95, 100 - (coefficient * 100)));
+      const coefficient = dailyAverage > 0 ? stdDev / dailyAverage : 0;
+      const confidence = Math.max(50, Math.min(95, 100 - coefficient * 100));
 
       return {
-        forecastedRevenue: forecastedRevenue,
-        dailyAverage: dailyAverage,
+        forecastedRevenue,
+        dailyAverage,
         confidence: Math.round(confidence),
-        days: days
+        days
       };
     } catch (error) {
       console.error('Get revenue forecast error:', error);
@@ -439,7 +469,7 @@ class AnalyticsService {
    */
   calculateStdDev(values) {
     const avg = values.reduce((sum, val) => sum + val, 0) / values.length;
-    const squareDiffs = values.map(val => Math.pow(val - avg, 2));
+    const squareDiffs = values.map((val) => Math.pow(val - avg, 2));
     const avgSquareDiff = squareDiffs.reduce((sum, val) => sum + val, 0) / values.length;
     return Math.sqrt(avgSquareDiff);
   }

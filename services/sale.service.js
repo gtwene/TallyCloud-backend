@@ -333,7 +333,8 @@ class SaleService {
 
       return newSale;
     }, {
-      timeout: 10000 // 10 seconds timeout (optimized with batch operations)
+      maxWait: 15000,
+      timeout: 30000 // 30 seconds timeout for remote PostgreSQL
     });
 
     // Fetch complete sale with relations

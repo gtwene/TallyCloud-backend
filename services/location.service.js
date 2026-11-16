@@ -8,7 +8,7 @@ class LocationService {
     const { code, name, type, address, city, region, phone, email, managerId, settings } = locationData;
 
     // Check if code already exists
-    const existing = await prisma.location.findUnique({
+    const existing = await prisma.location.findFirst({
       where: { code }
     });
 
@@ -160,7 +160,7 @@ class LocationService {
 
     // Check code uniqueness if changing
     if (updateData.code && updateData.code !== location.code) {
-      const existing = await prisma.location.findUnique({
+      const existing = await prisma.location.findFirst({
         where: { code: updateData.code }
       });
 

@@ -15,22 +15,22 @@ router.use(authenticate);
 /**
  * @route   GET /api/v1/payment-methods/templates/all
  * @desc    Get payment method templates
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.get(
   '/templates/all',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   paymentMethodController.getPaymentMethodTemplates
 );
 
 /**
  * @route   POST /api/v1/payment-methods
  * @desc    Create a new payment method
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.post(
   '/',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   createPaymentMethodValidator,
   validate,
   paymentMethodController.createPaymentMethod
@@ -58,11 +58,11 @@ router.get(
 /**
  * @route   PUT /api/v1/payment-methods/:id
  * @desc    Update payment method
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.put(
   '/:id',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   updatePaymentMethodValidator,
   validate,
   paymentMethodController.updatePaymentMethod
@@ -71,11 +71,11 @@ router.put(
 /**
  * @route   DELETE /api/v1/payment-methods/:id
  * @desc    Delete payment method
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.delete(
   '/:id',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   paymentMethodIdValidator,
   validate,
   paymentMethodController.deletePaymentMethod

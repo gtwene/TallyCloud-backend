@@ -44,7 +44,7 @@ class ProductService {
 
     // Check if SKU already exists
     if (sku) {
-      const existingSku = await prisma.product.findUnique({
+      const existingSku = await prisma.product.findFirst({
         where: { sku }
       });
 
@@ -55,7 +55,7 @@ class ProductService {
 
     // Check if barcode already exists
     if (barcode) {
-      const existingBarcode = await prisma.product.findUnique({
+      const existingBarcode = await prisma.product.findFirst({
         where: { barcode }
       });
 
@@ -273,7 +273,7 @@ class ProductService {
 
     // If updating SKU, check for duplicates
     if (updateData.sku && updateData.sku !== product.sku) {
-      const existingSku = await prisma.product.findUnique({
+      const existingSku = await prisma.product.findFirst({
         where: { sku: updateData.sku }
       });
 
@@ -284,7 +284,7 @@ class ProductService {
 
     // If updating barcode, check for duplicates
     if (updateData.barcode && updateData.barcode !== product.barcode) {
-      const existingBarcode = await prisma.product.findUnique({
+      const existingBarcode = await prisma.product.findFirst({
         where: { barcode: updateData.barcode }
       });
 
@@ -340,7 +340,7 @@ class ProductService {
    * @returns {Object} Product
    */
   async getProductByBarcode(barcode) {
-    const product = await prisma.product.findUnique({
+    const product = await prisma.product.findFirst({
       where: { barcode },
       include: {
         category: {
@@ -355,7 +355,7 @@ class ProductService {
 
     if (!product) {
       // Check if it's a variant barcode
-      const variant = await prisma.productVariant.findUnique({
+      const variant = await prisma.productVariant.findFirst({
         where: { barcode },
         include: {
           product: {

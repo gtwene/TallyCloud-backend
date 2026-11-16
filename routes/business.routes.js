@@ -9,6 +9,27 @@ const { updateBusinessConfigValidator } = require('../validators/business.valida
 router.use(authenticate);
 
 /**
+ * @route   GET /api/v1/business/subscription
+ * @desc    Get active company subscription usage, limits, and available plans
+ * @access  Private (All authenticated users)
+ */
+router.get('/subscription', businessController.getSubscriptionUsage);
+
+/**
+ * @route   GET /api/v1/business/all
+ * @desc    Platform Owner: Get all registered companies
+ * @access  Private (SUPER_ADMIN only)
+ */
+router.get('/all', authorize('SUPER_ADMIN'), businessController.getAllBusinesses);
+
+/**
+ * @route   PATCH /api/v1/business/:id/plan
+ * @desc    Platform Owner: Update a company's plan tier, limits, or status
+ * @access  Private (SUPER_ADMIN only)
+ */
+router.patch('/:id/plan', authorize('SUPER_ADMIN'), businessController.updateBusinessPlan);
+
+/**
  * @route   GET /api/v1/business/types
  * @desc    Get available business types
  * @access  Private (All authenticated users)
@@ -66,11 +87,11 @@ router.put(
 /**
  * @route   POST /api/v1/business/reset
  * @desc    Reset business configuration to defaults
- * @access  Private (SUPER_ADMIN only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.post(
   '/reset',
-  authorize('SUPER_ADMIN'),
+  authorize('SUPER_ADMIN', 'ADMIN'),
   businessController.resetBusinessConfig
 );
 

@@ -37,6 +37,50 @@ class BusinessController {
   }
 
   /**
+   * Get subscription usage and available plans for active company
+   * GET /api/v1/business/subscription
+   */
+  async getSubscriptionUsage(req, res) {
+    try {
+      const subscription = await businessService.getSubscriptionUsage();
+      return successResponse(res, 200, 'Subscription usage retrieved successfully', subscription);
+    } catch (error) {
+      console.error('Get subscription usage error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Platform Owner (SUPER_ADMIN): Get all registered companies
+   * GET /api/v1/business/all
+   */
+  async getAllBusinesses(req, res) {
+    try {
+      const result = await businessService.getAllBusinesses();
+      return successResponse(res, 200, 'All businesses retrieved successfully', result);
+    } catch (error) {
+      console.error('Get all businesses error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Platform Owner (SUPER_ADMIN): Update company plan/status
+   * PATCH /api/v1/business/:id/plan
+   */
+  async updateBusinessPlan(req, res) {
+    try {
+      const business = await businessService.updateBusinessPlan(req.params.id, req.body);
+      return successResponse(res, 200, 'Company plan updated successfully', {
+        business
+      });
+    } catch (error) {
+      console.error('Update business plan error:', error);
+      return errorResponse(res, 400, error.message);
+    }
+  }
+
+  /**
    * Get business types
    * GET /api/v1/business/types
    */

@@ -94,7 +94,8 @@ class StockTransferService {
 
       return newTransfer;
     }, {
-      timeout: 15000, // 15 seconds timeout for large transfers
+      maxWait: 15000,
+      timeout: 30000,
     });
 
     // Return complete transfer with items
@@ -463,7 +464,8 @@ async completeTransfer(transferId, userId, receivedItems) {
         }
       });
     }, {
-      timeout: 15000, // 15 seconds timeout
+      maxWait: 15000,
+      timeout: 30000,
     });
   } else {
     // Just update status if still pending

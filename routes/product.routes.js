@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const productController = require('../controllers/product.controller');
 const { authenticate, authorize } = require('../middlewares/auth');
+const { checkProductLimit } = require('../middlewares/planLimits');
 const validate = require('../middlewares/validate');
 const {
   createProductValidator,
@@ -35,6 +36,7 @@ router.get('/barcode/:barcode', productController.getProductByBarcode);
 router.post(
   '/',
   authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'),
+  checkProductLimit,
   createProductValidator,
   validate,
   productController.createProduct

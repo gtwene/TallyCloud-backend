@@ -10,7 +10,7 @@ class PaymentMethodService {
     const { name, description, icon, isActive = true, sortOrder = 0, requiresReference = false, config } = paymentMethodData;
 
     // Check if payment method name already exists
-    const existingPaymentMethod = await prisma.paymentMethod.findUnique({
+    const existingPaymentMethod = await prisma.paymentMethod.findFirst({
       where: { name }
     });
 
@@ -92,7 +92,7 @@ class PaymentMethodService {
 
     // If updating name, check for duplicates
     if (updateData.name && updateData.name !== paymentMethod.name) {
-      const existingPaymentMethod = await prisma.paymentMethod.findUnique({
+      const existingPaymentMethod = await prisma.paymentMethod.findFirst({
         where: { name: updateData.name }
       });
 

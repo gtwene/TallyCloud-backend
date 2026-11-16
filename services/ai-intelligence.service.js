@@ -19,23 +19,59 @@ class AIIntelligenceService {
     try {
       console.log('🔍 Getting top products:', { startDate, endDate, limit });
 
-      const topProducts = await prisma.$queryRaw`
-        SELECT 
-          p.name as productName,
-          p.sku,
-          SUM(si.quantity) as totalQuantitySold,
-          SUM(si.totalAmount) as totalRevenue,
-          AVG(si.unitPrice) as averagePrice
-        FROM sale_items si
-        JOIN products p ON si.productId = p.id
-        JOIN sales s ON si.saleId = s.id
-        WHERE s.createdAt >= ${startDate} 
-          AND s.createdAt <= ${endDate}
-          AND s.paymentStatus = 'COMPLETED'
-        GROUP BY p.id, p.name, p.sku
-        ORDER BY totalQuantitySold DESC
-        LIMIT ${limit}
-      `;
+      const sales = await prisma.sale.findMany({
+        where: {
+          createdAt: {
+            gte: new Date(startDate),
+            lte: new Date(endDate)
+          },
+          paymentStatus: 'COMPLETED'
+        },
+        select: {
+          saleItems: {
+            include: {
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  sku: true
+                }
+              }
+            }
+          }
+        }
+      });
+
+      const stats = {};
+      for (const sale of sales) {
+        for (const item of sale.saleItems) {
+          const key = item.productId;
+          if (!stats[key]) {
+            stats[key] = {
+              productName: item.product?.name || item.productName,
+              sku: item.product?.sku || '',
+              totalQuantitySold: 0,
+              totalRevenue: 0,
+              unitPrices: []
+            };
+          }
+          stats[key].totalQuantitySold += item.quantity;
+          stats[key].totalRevenue += parseFloat(item.totalAmount || 0);
+          stats[key].unitPrices.push(parseFloat(item.unitPrice || 0));
+        }
+      }
+
+      const topProducts = Object.values(stats)
+        .map((p) => ({
+          productName: p.productName,
+          sku: p.sku,
+          totalQuantitySold: p.totalQuantitySold,
+          totalRevenue: p.totalRevenue,
+          averagePrice:
+            p.unitPrices.reduce((a, b) => a + b, 0) / (p.unitPrices.length || 1)
+        }))
+        .sort((a, b) => b.totalQuantitySold - a.totalQuantitySold)
+        .slice(0, Number(limit) || 10);
 
       console.log('✅ Found top products:', topProducts.length);
       return topProducts;
@@ -53,24 +89,33 @@ class AIIntelligenceService {
     try {
       console.log('🔍 Getting low stock products...');
 
-      // Use raw SQL to compare currentStock with minStock
-      const lowStockProducts = await prisma.$queryRaw`
-        SELECT 
-          p.id,
-          p.name,
-          p.sku,
-          p.currentStock,
-          p.minStock,
-          p.reorderPoint,
-          c.name as categoryName
-        FROM products p
-        LEFT JOIN categories c ON p.categoryId = c.id
-        WHERE p.trackInventory = true
-          AND p.isActive = true
-          AND (p.currentStock <= p.minStock OR p.currentStock = 0)
-        ORDER BY p.currentStock ASC
-        LIMIT 20
-      `;
+      const products = await prisma.product.findMany({
+        where: {
+          trackInventory: true,
+          isActive: true
+        },
+        include: {
+          category: {
+            select: { name: true }
+          }
+        },
+        orderBy: {
+          currentStock: 'asc'
+        }
+      });
+
+      const lowStockProducts = products
+        .filter((p) => p.currentStock <= p.minStock || p.currentStock === 0)
+        .slice(0, 20)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          sku: p.sku,
+          currentStock: p.currentStock,
+          minStock: p.minStock,
+          reorderPoint: p.reorderPoint,
+          categoryName: p.category?.name || 'Uncategorized'
+        }));
 
       console.log('✅ Found low stock products:', lowStockProducts.length);
       return lowStockProducts;

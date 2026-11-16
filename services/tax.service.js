@@ -10,7 +10,7 @@ class TaxService {
     const { name, description, taxType, rate, isActive = true, applyToAll = false } = taxData;
 
     // Check if tax rule name already exists
-    const existingTaxRule = await prisma.taxRule.findUnique({
+    const existingTaxRule = await prisma.taxRule.findFirst({
       where: { name }
     });
 
@@ -132,7 +132,7 @@ class TaxService {
 
     // If updating name, check for duplicates
     if (updateData.name && updateData.name !== taxRule.name) {
-      const existingTaxRule = await prisma.taxRule.findUnique({
+      const existingTaxRule = await prisma.taxRule.findFirst({
         where: { name: updateData.name }
       });
 

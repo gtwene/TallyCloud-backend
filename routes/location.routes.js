@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const locationService = require('../services/location.service');
 const { authenticate, checkPermission } = require('../middlewares/auth');
+const { checkLocationLimit } = require('../middlewares/planLimits');
 
 // Get all locations
 router.get('/', authenticate, async (req, res) => {
@@ -26,7 +27,7 @@ router.get('/:id', authenticate, async (req, res) => {
 });
 
 // Create location
-router.post('/', authenticate, checkPermission('manage_business_config'), async (req, res) => {
+router.post('/', authenticate, checkPermission('manage_business_config'), checkLocationLimit, async (req, res) => {
   try {
     const location = await locationService.createLocation(req.body);
     res.status(201).json({ success: true, data: { location }, message: 'Location created successfully' });

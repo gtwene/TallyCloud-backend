@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const inventoryController = require('../controllers/inventory.controller');
 const { authenticate, authorize } = require('../middlewares/auth');
+const { checkPlanFeature } = require('../middlewares/planLimits');
 const validate = require('../middlewares/validate');
 const {
   stockAdjustmentValidator,
@@ -32,6 +33,7 @@ router.post(
 router.post(
   '/bulk-stock-in',
   authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'),
+  checkPlanFeature('invoiceExtraction', 'AI Invoice Extraction'),
   inventoryController.bulkStockIn
 );
 

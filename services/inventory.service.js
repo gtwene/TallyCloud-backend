@@ -95,6 +95,9 @@ class InventoryService {
       });
 
       return { updatedProduct, inventoryLog };
+    }, {
+      maxWait: 15000,
+      timeout: 30000
     });
 
     return result;
@@ -387,14 +390,15 @@ class InventoryService {
         try {
           console.log(`Processing item: ${item.name}`);
           
-          // Find product by name (case-insensitive search using LIKE for MySQL)
-          const products = await prisma.$queryRaw`
-            SELECT * FROM products 
-            WHERE LOWER(name) = LOWER(${item.name})
-            LIMIT 1
-          `;
-          
-          const product = products.length > 0 ? products[0] : null;
+          // Find product by name (case-insensitive search, tenant-scoped)
+          const product = await prisma.product.findFirst({
+            where: {
+              name: {
+                equals: item.name,
+                mode: 'insensitive'
+              }
+            }
+          });
 
           if (product) {
             console.log(`Product found: ${product.name}, updating stock...`);
@@ -427,6 +431,9 @@ class InventoryService {
                   userId
                 }
               });
+            }, {
+              maxWait: 15000,
+              timeout: 30000
             });
 
             console.log(`Product updated successfully: ${product.name}`);
@@ -478,6 +485,9 @@ class InventoryService {
               });
 
               return createdProduct;
+            }, {
+              maxWait: 15000,
+              timeout: 30000
             });
 
             console.log(`Product and inventory log created successfully for: ${newProduct.name}`);

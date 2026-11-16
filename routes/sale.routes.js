@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const saleController = require('../controllers/sale.controller');
 const { authenticate, authorize } = require('../middlewares/auth');
+const { checkMonthlySaleLimit } = require('../middlewares/planLimits');
 const validate = require('../middlewares/validate');
 const {
   createSaleValidator,
@@ -30,6 +31,7 @@ router.get(
  */
 router.post(
   '/',
+  checkMonthlySaleLimit,
   createSaleValidator,
   validate,
   saleController.processSale
