@@ -795,3 +795,37 @@ model LocationPricing {
   @@index([isActive, effectiveFrom, effectiveTo], name: "active_pricing_idx")
   @@map("location_pricing")
 }
+
+// ==================== SAAS PLATFORM SUBSCRIPTION PRICING & DISCOUNTS ====================
+
+model PlatformPlanTier {
+  id               String   @id @default(uuid())
+  code             String   @unique // FREE, STARTER, PRO, ENTERPRISE
+  name             String
+  description      String?
+  price            Decimal  @default(0.00) @db.Decimal(10, 2)
+  currency         String   @default("GHS")
+  billingPeriod    String   @default("month") // forever, month, year
+
+  // Dynamic Discounting & Promotional Pricing
+  discountPrice    Decimal? @map("discount_price") @db.Decimal(10, 2) // e.g. 99.00
+  discountPercent  Int?     @map("discount_percent") // e.g. 20 (20% off)
+  discountLabel    String?  @map("discount_label") // e.g. "Launch Promo", "Save ₵50"
+  isDiscountActive Boolean  @default(false) @map("is_discount_active")
+
+  // Default Limits
+  maxProducts      Int      @default(50) @map("max_products")
+  maxUsers         Int      @default(2) @map("max_users")
+  maxLocations     Int      @default(1) @map("max_locations")
+  maxMonthlySales  Int      @default(500) @map("max_monthly_sales")
+
+  // Feature Configuration (JSON)
+  features         Json?
+  highlights       Json?
+
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_plan_tiers")
+}

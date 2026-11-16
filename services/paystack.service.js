@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const businessService = require('./business.service');
+const planTierService = require('./planTier.service');
 const { PLAN_TIERS } = require('../utils/planConfig');
 
 class PaystackService {
@@ -26,13 +27,14 @@ class PaystackService {
       throw new Error('PAYSTACK_SECRET_KEY is not configured on the server');
     }
 
-    const plan = PLAN_TIERS[planTier];
-    if (!plan || plan.price <= 0) {
+    const plan = await planTierService.getTierByCode(planTier);
+    const chargeAmount = plan.effectivePrice !== undefined ? Number(plan.effectivePrice) : Number(plan.price);
+    if (chargeAmount <= 0) {
       throw new Error(`Invalid plan tier selected: ${planTier}`);
     }
 
     // Paystack amount is in kobo / pesewas (1 GHS = 100 pesewas)
-    const amountInSubunits = Math.round(plan.price * 100);
+    const amountInSubunits = Math.round(chargeAmount * 100);
 
     const payload = {
       email,
@@ -44,7 +46,9 @@ class PaystackService {
         businessName,
         planTier: plan.code,
         planName: plan.name,
-        priceGHS: plan.price,
+        priceGHS: chargeAmount,
+        originalPrice: Number(plan.price),
+        discountApplied: Boolean(plan.hasDiscount),
         type: 'SUBSCRIPTION_UPGRADE',
       },
     };

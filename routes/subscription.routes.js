@@ -1,7 +1,23 @@
 const express = require('express');
 const router = express.Router();
 const subscriptionController = require('../controllers/subscription.controller');
-const { authenticate } = require('../middlewares/auth');
+const { authenticate, authorize } = require('../middlewares/auth');
+
+/**
+ * @route   GET /api/v1/subscription/tiers
+ * @desc    Get all available subscription plan tiers with real-time pricing and active discounts
+ * @access  Public / All authenticated users
+ */
+router.get('/tiers', (req, res) => subscriptionController.getPlanTiers(req, res));
+
+/**
+ * @route   PATCH /api/v1/subscription/tiers/:code
+ * @desc    Super Admin: Update subscription tier price, discount, or limits
+ * @access  Private (SUPER_ADMIN only)
+ */
+router.patch('/tiers/:code', authenticate, authorize('SUPER_ADMIN'), (req, res) =>
+  subscriptionController.updatePlanTier(req, res)
+);
 
 /**
  * @route   POST /api/v1/subscription/paystack/webhook

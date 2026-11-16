@@ -1,6 +1,7 @@
 const prisma = require('../config/database');
 const { runWithTenant } = require('../utils/tenantContext');
 const { PLAN_TIERS, getPlanDefaults } = require('../utils/planConfig');
+const planTierService = require('./planTier.service');
 
 const slugifyCompany = (name) => {
   if (!name) return 'workspace';
@@ -175,7 +176,7 @@ class BusinessService {
           isReached: usedMonthlySales >= maxMonthlySales
         }
       },
-      availablePlans: Object.values(PLAN_TIERS)
+      availablePlans: await planTierService.getAllTiers()
     };
   }
 
@@ -230,7 +231,7 @@ class BusinessService {
 
       return {
         businesses,
-        availablePlans: Object.values(PLAN_TIERS)
+        availablePlans: await planTierService.getAllTiers()
       };
     });
   }

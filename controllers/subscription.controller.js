@@ -1,7 +1,41 @@
 const paystackService = require('../services/paystack.service');
+const planTierService = require('../services/planTier.service');
 const { successResponse, errorResponse } = require('../utils/response');
 
 class SubscriptionController {
+  /**
+   * Get all available plan tiers with live pricing and discounts
+   * GET /api/v1/subscription/tiers
+   */
+  async getPlanTiers(req, res) {
+    try {
+      const tiers = await planTierService.getAllTiers();
+      return successResponse(res, 200, 'Subscription plan tiers retrieved successfully', {
+        tiers,
+      });
+    } catch (error) {
+      console.error('Get plan tiers error:', error);
+      return errorResponse(res, 500, error.message || 'Failed to retrieve plan tiers');
+    }
+  }
+
+  /**
+   * Super Admin: Update subscription tier price, discount, or quotas
+   * PATCH /api/v1/subscription/tiers/:code
+   */
+  async updatePlanTier(req, res) {
+    try {
+      const { code } = req.params;
+      const updated = await planTierService.updateTier(code, req.body);
+      return successResponse(res, 200, `Successfully updated ${updated.name} tier pricing & configuration`, {
+        tier: updated,
+      });
+    } catch (error) {
+      console.error('Update plan tier error:', error);
+      return errorResponse(res, 400, error.message || 'Failed to update plan tier');
+    }
+  }
+
   /**
    * Initialize a Paystack transaction for plan upgrade
    * POST /api/v1/subscription/paystack/initialize
