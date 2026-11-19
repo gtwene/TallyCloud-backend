@@ -37,7 +37,7 @@ class CashDrawerService {
       orderBy: { createdAt: 'desc' }
     });
 
-    if (lastAction && lastAction.actionType === 'OPEN') {
+    if (lastAction && lastAction.actionType !== 'CLOSE') {
       throw new Error('Cash drawer is already open. Please close it first.');
     }
 
@@ -71,29 +71,31 @@ class CashDrawerService {
    * @returns {Object} Cash drawer log
    */
   async closeCashDrawer(drawerData, userId) {
-    const { closingAmount, actualAmount, notes } = drawerData;
+    const { actualAmount, notes } = drawerData;
 
-    // Get the last OPEN action
+    // Get the last action to ensure shift is open
     const lastAction = await prisma.cashDrawerLog.findFirst({
       where: { userId },
       orderBy: { createdAt: 'desc' }
     });
 
-    if (!lastAction || lastAction.actionType !== 'OPEN') {
+    if (!lastAction || lastAction.actionType === 'CLOSE') {
       throw new Error('No open cash drawer found. Please open the drawer first.');
     }
 
-    // Calculate variance
-    const expectedAmount = closingAmount;
-    const variance = actualAmount - expectedAmount;
+    // Always compute expected cash server-side for Blind Close integrity
+    const summary = await this.getCurrentShiftSummary(userId);
+    const expectedAmount = parseFloat(summary.expectedCashInDrawer || 0);
+    const actual = parseFloat(actualAmount);
+    const variance = actual - expectedAmount;
 
     // Create close log
     const drawerLog = await prisma.cashDrawerLog.create({
       data: {
         actionType: 'CLOSE',
-        closingAmount,
+        closingAmount: actual,
         expectedAmount,
-        actualAmount,
+        actualAmount: actual,
         variance,
         notes,
         userId
@@ -128,7 +130,7 @@ class CashDrawerService {
       orderBy: { createdAt: 'desc' }
     });
 
-    if (!lastAction || lastAction.actionType !== 'OPEN') {
+    if (!lastAction || lastAction.actionType === 'CLOSE') {
       throw new Error('Cash drawer is not open. Please open the drawer first.');
     }
 
@@ -271,12 +273,12 @@ class CashDrawerService {
       .filter(m => m.actionType === 'CASH_OUT')
       .reduce((sum, m) => sum + parseFloat(m.amount || 0), 0);
 
-    // Get sales since opening
+    // Get sales since opening (include COMPLETED and PARTIAL cash payments)
     const sales = await prisma.sale.findMany({
       where: {
         cashierId: userId,
         createdAt: { gte: lastOpen.createdAt },
-        paymentStatus: 'COMPLETED'
+        paymentStatus: { in: ['COMPLETED', 'PARTIAL'] }
       },
       include: {
         payments: {
@@ -290,7 +292,7 @@ class CashDrawerService {
     const totalSales = sales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
     const totalCashSales = sales.reduce((sum, sale) => {
       const cashPayments = sale.payments
-        .filter(p => p.paymentMethod.name === 'CASH')
+        .filter(p => (p.paymentMethod?.name || '').toUpperCase() === 'CASH')
         .reduce((s, p) => s + parseFloat(p.amount), 0);
       return sum + cashPayments;
     }, 0);
@@ -338,13 +340,23 @@ class CashDrawerService {
       };
     }
 
-    const isOpen = lastAction.actionType === 'OPEN';
+    const isOpen = lastAction.actionType !== 'CLOSE';
+
+    // Find the opening amount of the current open shift
+    let openingAmount = null;
+    if (isOpen) {
+      const lastOpen = await prisma.cashDrawerLog.findFirst({
+        where: { userId, actionType: 'OPEN' },
+        orderBy: { createdAt: 'desc' }
+      });
+      openingAmount = lastOpen ? lastOpen.openingAmount : null;
+    }
 
     return {
       isOpen,
       lastAction: lastAction.actionType,
       lastActionTime: lastAction.createdAt,
-      openingAmount: isOpen ? lastAction.openingAmount : null,
+      openingAmount,
       message: isOpen ? 'Cash drawer is open' : 'Cash drawer is closed'
     };
   }

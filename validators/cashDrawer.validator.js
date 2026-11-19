@@ -22,8 +22,7 @@ const openCashDrawerValidator = [
  */
 const closeCashDrawerValidator = [
   body('closingAmount')
-    .notEmpty()
-    .withMessage('Closing amount is required')
+    .optional()
     .isFloat({ min: 0 })
     .withMessage('Closing amount must be a positive number'),
   

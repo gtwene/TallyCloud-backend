@@ -95,4 +95,25 @@ router.post(
   authController.logout
 );
 
+/**
+ * @route   POST /api/v1/auth/pin
+ * @desc    Set or update Manager/Admin Override PIN
+ * @access  Private (ADMIN, MANAGER, SUPER_ADMIN)
+ */
+router.post('/pin', authenticate, authController.setPin);
+
+/**
+ * @route   GET /api/v1/auth/pin-status
+ * @desc    Check if business has Manager PINs configured
+ * @access  Private
+ */
+router.get('/pin-status', authenticate, authController.getPinStatus);
+
+/**
+ * @route   POST /api/v1/auth/verify-pin
+ * @desc    Verify Manager Override PIN for restricted cashier actions
+ * @access  Private
+ */
+router.post('/verify-pin', authenticate, authController.verifyPin);
+
 module.exports = router;

@@ -117,6 +117,50 @@ class AuthController {
   async logout(req, res) {
     return successResponse(res, 200, 'Logout successful');
   }
+
+  /**
+   * Set or update Manager Override PIN
+   * POST /api/v1/auth/pin
+   */
+  async setPin(req, res) {
+    try {
+      const { pin } = req.body;
+      await authService.setManagerPin(req.user.id, pin);
+      return successResponse(res, 200, 'Manager override PIN updated successfully');
+    } catch (error) {
+      console.error('Set PIN error:', error);
+      return errorResponse(res, 400, error.message);
+    }
+  }
+
+  /**
+   * Get Manager PIN configuration status
+   * GET /api/v1/auth/pin-status
+   */
+  async getPinStatus(req, res) {
+    try {
+      const status = await authService.getPinStatus(req.user.id, req.user.businessId);
+      return successResponse(res, 200, 'PIN status retrieved', status);
+    } catch (error) {
+      console.error('Get PIN status error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Verify Manager Override PIN
+   * POST /api/v1/auth/verify-pin
+   */
+  async verifyPin(req, res) {
+    try {
+      const { pin } = req.body;
+      const result = await authService.verifyManagerPin(pin, req.user.businessId);
+      return successResponse(res, 200, 'Manager authorization granted', result);
+    } catch (error) {
+      console.error('Verify PIN error:', error);
+      return errorResponse(res, 401, error.message);
+    }
+  }
 }
 
 module.exports = new AuthController();

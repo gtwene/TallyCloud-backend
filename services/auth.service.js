@@ -716,6 +716,110 @@ class AuthService {
 
     return true;
   }
+
+  /**
+   * Set or update Manager/Admin Override PIN (4-6 digits)
+   */
+  async setManagerPin(userId, pin) {
+    if (!pin || !/^\d{4,6}$/.test(String(pin))) {
+      throw new Error('Override PIN must be 4 to 6 digits');
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { role: true }
+    });
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    const allowedRoles = ['SUPER_ADMIN', 'ADMIN', 'MANAGER'];
+    if (!allowedRoles.includes(user.role?.name)) {
+      throw new Error('Only Owners, Admins, or Managers can set an override PIN');
+    }
+
+    const pinHash = await hashPassword(String(pin));
+    await prisma.user.update({
+      where: { id: userId },
+      data: { pinHash }
+    });
+
+    return true;
+  }
+
+  /**
+   * Check if business has any Manager Override PIN configured and if current user has one
+   */
+  async getPinStatus(userId, businessId) {
+    const currentUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { pinHash: true }
+    });
+
+    const whereClause = {
+      isActive: true,
+      pinHash: { not: null },
+      role: { name: { in: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'] } }
+    };
+    if (businessId) {
+      whereClause.businessId = businessId;
+    }
+
+    const configuredCount = await prisma.user.count({ where: whereClause });
+
+    return {
+      hasPinConfigured: configuredCount > 0,
+      userHasPin: Boolean(currentUser?.pinHash)
+    };
+  }
+
+  /**
+   * Verify a Manager/Admin Override PIN within the business
+   */
+  async verifyManagerPin(pin, businessId) {
+    if (!pin || !/^\d{4,6}$/.test(String(pin))) {
+      throw new Error('Please enter a valid 4 to 6 digit PIN');
+    }
+
+    const whereClause = {
+      isActive: true,
+      pinHash: { not: null },
+      role: { name: { in: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'] } }
+    };
+    if (businessId) {
+      whereClause.businessId = businessId;
+    }
+
+    const managers = await prisma.user.findMany({
+      where: whereClause,
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        pinHash: true,
+        role: { select: { name: true } }
+      }
+    });
+
+    if (managers.length === 0) {
+      throw new Error('No Manager Override PIN is configured for this business yet');
+    }
+
+    for (const mgr of managers) {
+      const match = await comparePassword(String(pin), mgr.pinHash);
+      if (match) {
+        return {
+          authorized: true,
+          managerId: mgr.id,
+          managerName: `${mgr.firstName} ${mgr.lastName}`.trim(),
+          role: mgr.role?.name
+        };
+      }
+    }
+
+    throw new Error('Invalid Manager PIN');
+  }
 }
 
 module.exports = new AuthService();
