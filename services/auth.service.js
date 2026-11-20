@@ -613,8 +613,8 @@ class AuthService {
       throw new Error('Invalid credentials');
     }
 
-    // Remove password from response and attach workspace slug
-    const { password: _, ...userWithoutPassword } = user;
+    // Remove password and pinHash from response and attach workspace slug
+    const { password: _, pinHash: __, ...userWithoutPassword } = user;
     if (userWithoutPassword.business) {
       userWithoutPassword.business = {
         ...userWithoutPassword.business,
