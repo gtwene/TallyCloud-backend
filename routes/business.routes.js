@@ -16,6 +16,20 @@ router.use(authenticate);
 router.get('/subscription', businessController.getSubscriptionUsage);
 
 /**
+ * @route   GET /api/v1/business/notifications/status
+ * @desc    Check configured SMS & Email provider status
+ * @access  Private (SUPER_ADMIN, ADMIN)
+ */
+router.get('/notifications/status', authorize('SUPER_ADMIN', 'ADMIN'), businessController.getNotificationStatus);
+
+/**
+ * @route   POST /api/v1/business/notifications/test
+ * @desc    Send a test SMS or Email alert
+ * @access  Private (SUPER_ADMIN, ADMIN)
+ */
+router.post('/notifications/test', authorize('SUPER_ADMIN', 'ADMIN'), businessController.sendTestNotification);
+
+/**
  * @route   GET /api/v1/business/all
  * @desc    Platform Owner: Get all registered companies
  * @access  Private (SUPER_ADMIN only)

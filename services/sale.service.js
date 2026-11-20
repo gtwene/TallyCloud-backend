@@ -1,4 +1,5 @@
 const prisma = require('../config/database');
+const notificationService = require('./notification.service');
 
 class SaleService {
   /**
@@ -349,7 +350,17 @@ class SaleService {
     });
 
     // Fetch complete sale with relations
-    return await this.getSaleById(sale.id);
+    const completeSale = await this.getSaleById(sale.id);
+
+    // Fire-and-forget Customer SMS/Email Receipt & Admin Sale Alert SMS/Email
+    notificationService
+      .notifySaleCompleted({
+        sale: completeSale,
+        businessId: completeSale.businessId,
+      })
+      .catch((err) => console.error('Sale notification error:', err));
+
+    return completeSale;
   }
 
   /**

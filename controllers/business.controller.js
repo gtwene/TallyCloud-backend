@@ -1,4 +1,5 @@
 const businessService = require('../services/business.service');
+const notificationService = require('../services/notification.service');
 const { successResponse, errorResponse } = require('../utils/response');
 
 class BusinessController {
@@ -178,6 +179,54 @@ class BusinessController {
       });
     } catch (error) {
       console.error('Reset business config error:', error);
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Get active SMS/Email notification provider status
+   * GET /api/v1/business/notifications/status
+   */
+  getNotificationStatus(req, res) {
+    try {
+      const status = notificationService.getProviderStatus();
+      return successResponse(res, 200, 'Notification provider status retrieved', status);
+    } catch (error) {
+      return errorResponse(res, 500, error.message);
+    }
+  }
+
+  /**
+   * Send a test SMS and/or Email to verify configuration
+   * POST /api/v1/business/notifications/test
+   */
+  async sendTestNotification(req, res) {
+    try {
+      const { phone, email } = req.body;
+      const results = {};
+
+      if (phone) {
+        results.sms = await notificationService.sendSms(
+          phone,
+          'TallyCloud Test Alert: Your automated SMS notifications are working!'
+        );
+      }
+
+      if (email) {
+        results.email = await notificationService.sendEmail({
+          to: email,
+          subject: 'TallyCloud Test Email Notification',
+          text: 'Your automated TallyCloud email alerts and receipts are working!',
+          html: notificationService.wrapHtmlEmail(
+            'Test Email Successful',
+            '<p>Your automated TallyCloud <strong>Email Receipts</strong> and <strong>Admin Alerts</strong> are connected and working properly.</p>'
+          ),
+        });
+      }
+
+      return successResponse(res, 200, 'Test notification processed', results);
+    } catch (error) {
+      console.error('Send test notification error:', error);
       return errorResponse(res, 500, error.message);
     }
   }

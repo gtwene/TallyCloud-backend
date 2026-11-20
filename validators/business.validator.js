@@ -187,6 +187,38 @@ body('logo')
     .optional()
     .isBoolean()
     .withMessage('autoPrintReceipt must be a boolean'),
+
+  body('enableAdminSaleSms')
+    .optional()
+    .isBoolean()
+    .withMessage('enableAdminSaleSms must be a boolean'),
+
+  body('enableAdminSaleEmail')
+    .optional()
+    .isBoolean()
+    .withMessage('enableAdminSaleEmail must be a boolean'),
+
+  body('enableCustomerSmsReceipt')
+    .optional()
+    .isBoolean()
+    .withMessage('enableCustomerSmsReceipt must be a boolean'),
+
+  body('enableCustomerEmailReceipt')
+    .optional()
+    .isBoolean()
+    .withMessage('enableCustomerEmailReceipt must be a boolean'),
+
+  body('adminAlertPhone')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .isLength({ max: 50 })
+    .withMessage('Admin alert phone must not exceed 50 characters'),
+
+  body('adminAlertEmail')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .isEmail()
+    .withMessage('Invalid admin alert email address'),
   
   body('isActive')
     .optional()

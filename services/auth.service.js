@@ -2,6 +2,7 @@ const prisma = require('../config/database');
 const { hashPassword, comparePassword } = require('../utils/password');
 const { generateToken } = require('../utils/jwt');
 const businessService = require('./business.service');
+const notificationService = require('./notification.service');
 
 const SYSTEM_ROLES = {
   SUPER_ADMIN: {
@@ -442,6 +443,15 @@ class AuthService {
         ? { ...result.user.business, slug }
         : businessWithSlug
     };
+
+    // Fire-and-forget welcome SMS & Email to new company owner + alert Platform Super Admins
+    notificationService
+      .notifyCompanyRegistered({
+        business: businessWithSlug,
+        owner: result.user,
+        slug,
+      })
+      .catch((err) => console.error('Company registration notification error:', err));
 
     return {
       user: userWithSlug,

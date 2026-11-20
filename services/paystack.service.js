@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const businessService = require('./business.service');
 const planTierService = require('./planTier.service');
+const notificationService = require('./notification.service');
 const { PLAN_TIERS } = require('../utils/planConfig');
 
 class PaystackService {
@@ -131,6 +132,17 @@ class PaystackService {
       subscriptionStatus: 'ACTIVE',
       applyTierDefaults: true,
     });
+
+    // Notify business admins & platform Super Admins via SMS and Email
+    notificationService
+      .notifySubscriptionUpgraded({
+        business: updatedBusiness,
+        planTier,
+        amountPaid: tx.amount / 100,
+        currency: tx.currency,
+        reference: tx.reference,
+      })
+      .catch((err) => console.error('Subscription notification error:', err));
 
     return {
       success: true,

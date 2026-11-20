@@ -110,6 +110,14 @@ model BusinessConfig {
   showBarcodeOnReceipt Boolean @default(false)
   autoPrintReceipt     Boolean @default(false)
 
+  // SMS & Email Notification Settings
+  enableAdminSaleSms         Boolean @default(true)
+  enableAdminSaleEmail       Boolean @default(true)
+  enableCustomerSmsReceipt   Boolean @default(true)
+  enableCustomerEmailReceipt Boolean @default(true)
+  adminAlertPhone            String?
+  adminAlertEmail            String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
