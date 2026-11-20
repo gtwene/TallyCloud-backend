@@ -43,6 +43,31 @@ class PlanTierService {
     });
   }
 
+  buildDynamicHighlights(tier) {
+    const maxP = Number(tier.maxProducts || 0);
+    const maxU = Number(tier.maxUsers || 0);
+    const maxL = Number(tier.maxLocations || 0);
+    const maxS = Number(tier.maxMonthlySales || 0);
+
+    const capacityLines = [
+      maxP >= 999999 ? 'Unlimited products & SKUs' : `Up to ${maxP.toLocaleString()} products`,
+      maxU >= 999999 ? 'Unlimited staff accounts & roles' : `Up to ${maxU.toLocaleString()} staff accounts`,
+      maxL >= 999999
+        ? 'Unlimited store locations & warehouses'
+        : maxL === 1
+        ? '1 store location'
+        : `Up to ${maxL.toLocaleString()} store locations`,
+      maxS >= 999999 ? 'Unlimited monthly sales transactions' : `Up to ${maxS.toLocaleString()} sales transactions / month`,
+    ];
+
+    const rawHighlights = Array.isArray(tier.highlights) ? tier.highlights : [];
+    const extraHighlights = rawHighlights.filter(
+      (line) => !/^\s*(Up to |Unlimited |1 store )/i.test(String(line))
+    );
+
+    return [...capacityLines, ...extraHighlights];
+  }
+
   /**
    * Format tier for API output with dynamic discount calculations
    */
@@ -78,7 +103,7 @@ class PlanTierService {
       maxLocations: tier.maxLocations,
       maxMonthlySales: tier.maxMonthlySales,
       features: tier.features || {},
-      highlights: tier.highlights || [],
+      highlights: this.buildDynamicHighlights(tier),
       isActive: tier.isActive,
     };
   }
@@ -190,6 +215,20 @@ class PlanTierService {
         where: { code: code.toUpperCase() },
         data: dataToUpdate,
       });
+
+      // Sync updated quota limits to all existing businesses on this plan tier
+      const businessQuotaUpdates = {};
+      if (maxProducts !== undefined) businessQuotaUpdates.maxProducts = Number(maxProducts);
+      if (maxUsers !== undefined) businessQuotaUpdates.maxUsers = Number(maxUsers);
+      if (maxLocations !== undefined) businessQuotaUpdates.maxLocations = Number(maxLocations);
+      if (maxMonthlySales !== undefined) businessQuotaUpdates.maxMonthlySales = Number(maxMonthlySales);
+
+      if (Object.keys(businessQuotaUpdates).length > 0) {
+        await prisma.businessConfig.updateMany({
+          where: { planTier: code.toUpperCase() },
+          data: businessQuotaUpdates,
+        });
+      }
 
       return this.formatTier(updated);
     });

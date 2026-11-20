@@ -131,12 +131,13 @@ class BusinessService {
    */
   async getSubscriptionUsage() {
     const business = await this.getBusinessConfig();
-    const planDef = getPlanDefaults(business.planTier);
+    const liveTier = await planTierService.getTierByCode(business.planTier);
+    const planDef = liveTier || getPlanDefaults(business.planTier);
 
-    const maxProducts = business.maxProducts || planDef.maxProducts;
-    const maxUsers = business.maxUsers || planDef.maxUsers;
-    const maxLocations = business.maxLocations || planDef.maxLocations;
-    const maxMonthlySales = business.maxMonthlySales || planDef.maxMonthlySales;
+    const maxProducts = business.maxProducts ?? planDef.maxProducts;
+    const maxUsers = business.maxUsers ?? planDef.maxUsers;
+    const maxLocations = business.maxLocations ?? planDef.maxLocations;
+    const maxMonthlySales = business.maxMonthlySales ?? planDef.maxMonthlySales;
 
     const usedProducts = business._count?.products || 0;
     const usedUsers = business._count?.users || 0;
@@ -252,7 +253,9 @@ class BusinessService {
         applyTierDefaults
       } = planData;
 
-      const tierDefaults = planTier ? getPlanDefaults(planTier) : null;
+      const tierDefaults = planTier
+        ? (await planTierService.getTierByCode(planTier)) || getPlanDefaults(planTier)
+        : null;
 
       const dataToUpdate = {};
       if (planTier !== undefined) dataToUpdate.planTier = planTier;

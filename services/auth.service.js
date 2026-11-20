@@ -3,6 +3,7 @@ const { hashPassword, comparePassword } = require('../utils/password');
 const { generateToken } = require('../utils/jwt');
 const businessService = require('./business.service');
 const notificationService = require('./notification.service');
+const planTierService = require('./planTier.service');
 
 const SYSTEM_ROLES = {
   SUPER_ADMIN: {
@@ -219,7 +220,8 @@ class AuthService {
     // 3. Hash password
     const hashedPassword = await hashPassword(password);
 
-    // 4. Create Company (BusinessConfig), Owner User, Main Location, Default Payment Methods & Starter Categories in one transaction
+    // 4. Fetch live FREE tier limits & create Company, Owner User, Main Location, Default Payment Methods & Starter Categories
+    const freeTier = await planTierService.getTierByCode('FREE').catch(() => null);
     const result = await prisma.$transaction(async (tx) => {
       // Create Company Tenant
       const business = await tx.businessConfig.create({
@@ -241,10 +243,10 @@ class AuthService {
           receiptFooter: 'Thank you for your business!',
           planTier: 'FREE',
           subscriptionStatus: 'ACTIVE',
-          maxProducts: 30,
-          maxUsers: 2,
-          maxLocations: 1,
-          maxMonthlySales: 150,
+          maxProducts: freeTier?.maxProducts ?? 30,
+          maxUsers: freeTier?.maxUsers ?? 2,
+          maxLocations: freeTier?.maxLocations ?? 1,
+          maxMonthlySales: freeTier?.maxMonthlySales ?? 150,
           isActive: true
         }
       });
