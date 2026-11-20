@@ -83,13 +83,17 @@ const authenticate = async (req, res, next) => {
       activeBusinessId = req.headers['x-business-id'];
     }
 
-    // Fallback for legacy seeded users without businessId
+    // Only SUPER_ADMIN may fall back to the first company if no businessId is scoped
     if (!activeBusinessId) {
-      const firstBusiness = await prisma.businessConfig.findFirst({
-        select: { id: true }
-      });
-      if (firstBusiness) {
-        activeBusinessId = firstBusiness.id;
+      if (user.role.name === 'SUPER_ADMIN') {
+        const firstBusiness = await prisma.businessConfig.findFirst({
+          select: { id: true }
+        });
+        if (firstBusiness) {
+          activeBusinessId = firstBusiness.id;
+        }
+      } else {
+        return errorResponse(res, 403, 'Your account is not linked to an active company workspace.');
       }
     }
 

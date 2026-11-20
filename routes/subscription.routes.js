@@ -40,16 +40,16 @@ router.post('/paystack/webhook', (req, res) => subscriptionController.handleWebh
  * @desc    Initialize a Paystack checkout transaction for the logged in business
  * @access  Private (Authenticated company users)
  */
-router.post('/paystack/initialize', authenticate, (req, res) =>
+router.post('/paystack/initialize', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), (req, res) =>
   subscriptionController.initializePayment(req, res)
 );
 
 /**
  * @route   POST /api/v1/subscription/paystack/verify
  * @desc    Verify Paystack payment by reference and upgrade company immediately
- * @access  Private (Authenticated company users)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
-router.post('/paystack/verify', authenticate, (req, res) =>
+router.post('/paystack/verify', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), (req, res) =>
   subscriptionController.verifyPayment(req, res)
 );
 

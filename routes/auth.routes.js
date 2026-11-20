@@ -1,8 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/auth.controller');
-const { authenticate } = require('../middlewares/auth');
+const { authenticate, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
+const {
+  loginLimiter,
+  pinVerifyLimiter,
+  signupLimiter,
+} = require('../middlewares/rateLimiter');
 const {
   registerBusinessValidator,
   registerValidator,
@@ -31,6 +36,7 @@ router.get('/workspace/:slug', authController.getWorkspaceBySlug);
  */
 router.post(
   '/register-business',
+  signupLimiter,
   registerBusinessValidator,
   validate,
   authController.registerBusiness
@@ -38,14 +44,21 @@ router.post(
 
 /**
  * @route   POST /api/v1/auth/register
- * @desc    Register a new user
- * @access  Public
+ * @desc    Register a new user (Admin/Super Admin only)
+ * @access  Private (SUPER_ADMIN, ADMIN)
  */
 router.post(
   '/register',
+  authenticate,
+  authorize('SUPER_ADMIN', 'ADMIN'),
   registerValidator,
   validate,
-  authController.register
+  (req, res, next) => {
+    if (req.user.role?.name !== 'SUPER_ADMIN') {
+      req.body.businessId = req.user.businessId;
+    }
+    return authController.register(req, res, next);
+  }
 );
 
 /**
@@ -55,6 +68,7 @@ router.post(
  */
 router.post(
   '/login',
+  loginLimiter,
   loginValidator,
   validate,
   authController.login
@@ -114,6 +128,6 @@ router.get('/pin-status', authenticate, authController.getPinStatus);
  * @desc    Verify Manager Override PIN for restricted cashier actions
  * @access  Private
  */
-router.post('/verify-pin', authenticate, authController.verifyPin);
+router.post('/verify-pin', authenticate, pinVerifyLimiter, authController.verifyPin);
 
 module.exports = router;

@@ -1,8 +1,20 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const morgan = require('morgan');
+const { apiLimiter, aiLimiter } = require('./middlewares/rateLimiter');
 
 const app = express();
+
+// Trust reverse proxy headers (Render / Vercel / Cloudflare) for accurate rate limiting
+app.set('trust proxy', 1);
+
+// HTTP Security Headers
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 
 // ==================== MIDDLEWARE ====================
 
@@ -17,29 +29,39 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// CORS configuration
+// CORS configuration (allow configured origins, frontend URL, and Vercel deployments)
+const allowedOriginsList = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+if (process.env.FRONTEND_URL) {
+  allowedOriginsList.push(process.env.FRONTEND_URL.trim().replace(/\/+$/, ''));
+}
+
 app.use(
   cors({
-    origin: true, // allow ALL origins
+    origin: function (origin, callback) {
+      // Allow server-to-server requests (Paystack webhooks, curl, health checks)
+      if (!origin) return callback(null, true);
+
+      const isExplicitlyAllowed = allowedOriginsList.includes(origin);
+      const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+      const isVercelApp = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin);
+
+      if (isExplicitlyAllowed || isLocalDev || isVercelApp) {
+        return callback(null, true);
+      }
+
+      return callback(new Error('CORS policy: Origin not allowed'), false);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-paystack-signature'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-paystack-signature', 'x-business-id'],
   })
 );
 
-// app.use(cors({
-//   origin: function (origin, callback) {
-//     // Allow requests with no origin (like mobile apps or curl requests)
-//     if (!origin) return callback(null, true);
-    
-//     if (allowedOrigins.indexOf(origin) === -1) {
-//       const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
-//       return callback(new Error(msg), false);
-//     }
-//     return callback(null, true);
-//   },
-//   credentials: true
-// }));
+// General rate limiter on all API routes
+app.use('/api/v1', apiLimiter);
 
 // Logging
 if (process.env.NODE_ENV === 'development') {
@@ -95,7 +117,7 @@ app.use('/api/v1/cash-drawer', cashDrawerRoutes);
 app.use('/api/v1/recommendations', recommendationRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/invoices', invoiceRoutes);
-app.use('/api/v1/ai', aiRoutes);
+app.use('/api/v1/ai', aiLimiter, aiRoutes);
 app.use('/api/v1/locations', locationRoutes);
 app.use('/api/v1/stock-transfers', stockTransferRoutes);
 
@@ -116,12 +138,16 @@ app.use((err, req, res, next) => {
   console.error('Error:', err);
 
   const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const isProd = process.env.NODE_ENV === 'production';
+  const message =
+    isProd && statusCode >= 500
+      ? 'Internal Server Error'
+      : err.message || 'Internal Server Error';
 
   res.status(statusCode).json({
     success: false,
     message,
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+    ...(!isProd && { stack: err.stack })
   });
 });
 
