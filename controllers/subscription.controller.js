@@ -104,6 +104,15 @@ class SubscriptionController {
         return errorResponse(res, 400, result.message || 'Payment verification failed');
       }
 
+      if (
+        req.user.role?.name !== 'SUPER_ADMIN' &&
+        result.business?.id &&
+        req.user.businessId &&
+        result.business.id !== req.user.businessId
+      ) {
+        return errorResponse(res, 403, 'Payment reference does not belong to your company');
+      }
+
       return successResponse(
         res,
         200,

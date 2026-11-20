@@ -42,13 +42,16 @@ class SaleService {
     const itemsWithTax = [];
 
     for (const item of items) {
-      const itemSubtotal = item.quantity * item.unitPrice;
-      subtotal += itemSubtotal;
+      const qty = parseInt(item.quantity, 10);
+      if (!qty || qty <= 0) {
+        throw new Error('Item quantity must be at least 1');
+      }
 
-      // Get product tax rules
+      // Fetch authoritative product & price from database (never trust client-supplied unitPrice)
       const product = await prisma.product.findUnique({
         where: { id: item.productId },
         include: {
+          variants: true,
           productTaxRules: {
             where: {
               taxRule: {
@@ -61,6 +64,22 @@ class SaleService {
           }
         }
       });
+
+      if (!product) {
+        throw new Error(`Product not found: ${item.productId}`);
+      }
+
+      let authoritativeUnitPrice = Number(product.sellingPrice);
+      if (item.productVariantId) {
+        const variant = (product.variants || []).find((v) => v.id === item.productVariantId);
+        if (!variant) {
+          throw new Error(`Product variant not found: ${item.productVariantId}`);
+        }
+        authoritativeUnitPrice = Number(variant.price);
+      }
+
+      const itemSubtotal = qty * authoritativeUnitPrice;
+      subtotal += itemSubtotal;
 
       let itemTaxAmount = 0;
       const itemTaxes = [];
@@ -82,6 +101,8 @@ class SaleService {
 
       itemsWithTax.push({
         ...item,
+        quantity: qty,
+        unitPrice: authoritativeUnitPrice,
         subtotal: itemSubtotal,
         taxAmount: itemTaxAmount,
         taxes: itemTaxes,
@@ -89,7 +110,9 @@ class SaleService {
       });
     }
 
-    const totalAmount = subtotal + totalTax - manualDiscount + tipAmount;
+    const safeDiscount = Math.min(Math.max(0, Number(manualDiscount) || 0), subtotal);
+    const safeTip = Math.max(0, Number(tipAmount) || 0);
+    const totalAmount = Math.max(0, subtotal + totalTax - safeDiscount + safeTip);
 
     return {
       subtotal,
