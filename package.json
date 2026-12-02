@@ -4,7 +4,9 @@
   "description": "Fully configurable POS system for Coffee shops, Boba tea shops, Supermarkets, Pharmacies, and more",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "npx prisma db push && node server.js",
+    "build": "npx prisma generate",
+    "postinstall": "prisma generate",
     "dev": "nodemon server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
