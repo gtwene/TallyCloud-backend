@@ -161,6 +161,40 @@ class AuthController {
       return errorResponse(res, 401, error.message);
     }
   }
+
+  /**
+   * Request 6-digit SMS/Email OTP for password reset
+   * POST /api/v1/auth/forgot-password
+   */
+  async forgotPassword(req, res) {
+    try {
+      const { identifier, phone, email } = req.body;
+      const result = await authService.requestPasswordResetOtp(identifier || phone || email);
+      return successResponse(res, 200, result.message, result);
+    } catch (error) {
+      console.error('Forgot password error:', error);
+      return errorResponse(res, 400, error.message);
+    }
+  }
+
+  /**
+   * Verify OTP and set new password
+   * POST /api/v1/auth/reset-password
+   */
+  async resetPassword(req, res) {
+    try {
+      const { identifier, phone, email, otp, newPassword } = req.body;
+      await authService.resetPasswordWithOtp({
+        identifier: identifier || phone || email,
+        otp,
+        newPassword,
+      });
+      return successResponse(res, 200, 'Password reset successfully. You can now sign in.');
+    } catch (error) {
+      console.error('Reset password error:', error);
+      return errorResponse(res, 400, error.message);
+    }
+  }
 }
 
 module.exports = new AuthController();

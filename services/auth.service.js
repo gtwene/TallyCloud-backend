@@ -1,4 +1,5 @@
 const prisma = require('../config/database');
+const crypto = require('crypto');
 const { hashPassword, comparePassword } = require('../utils/password');
 const { generateToken } = require('../utils/jwt');
 const businessService = require('./business.service');
@@ -831,6 +832,156 @@ class AuthService {
     }
 
     throw new Error('Invalid Manager PIN');
+  }
+
+  /**
+   * Build phone variants so 0244123456, 233244123456, and +233244123456 all match
+   */
+  _buildIdentifierConditions(identifier) {
+    const raw = String(identifier || '').trim();
+    const digits = raw.replace(/[^\d]/g, '');
+    const phoneVariants = new Set([raw]);
+
+    if (digits.length >= 9) {
+      phoneVariants.add(digits);
+      phoneVariants.add(`+${digits}`);
+      if (digits.startsWith('0') && digits.length === 10) {
+        const intl = '233' + digits.slice(1);
+        phoneVariants.add(intl);
+        phoneVariants.add(`+${intl}`);
+      } else if (digits.startsWith('233') && digits.length === 12) {
+        phoneVariants.add('0' + digits.slice(3));
+        phoneVariants.add(`+${digits}`);
+      }
+    }
+
+    return [
+      { email: raw },
+      { username: raw },
+      { phone: { in: Array.from(phoneVariants) } },
+    ];
+  }
+
+  /**
+   * Request a 6-digit SMS/Email OTP for password reset
+   */
+  async requestPasswordResetOtp(identifier) {
+    if (!identifier || !String(identifier).trim()) {
+      throw new Error('Please enter your registered phone number, email, or username');
+    }
+
+    return runWithTenant({ bypassTenant: true }, async () => {
+      const orConditions = this._buildIdentifierConditions(identifier);
+      const user = await prisma.user.findFirst({
+        where: { isActive: true, OR: orConditions },
+        select: {
+          id: true,
+          firstName: true,
+          phone: true,
+          email: true,
+        },
+      });
+
+      if (!user) {
+        // Do not reveal whether the account exists
+        return {
+          sent: true,
+          channel: 'sms',
+          message: 'If an account matches that phone number or email, a 6-digit verification code has been sent.',
+        };
+      }
+
+      const otp = String(crypto.randomInt(100000, 999999));
+      const resetOtpHash = await hashPassword(otp);
+      const resetOtpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { resetOtpHash, resetOtpExpires },
+      });
+
+      let smsResult = { sent: false };
+      if (user.phone) {
+        smsResult = await notificationService.sendSms(
+          user.phone,
+          `TallyCloud Password Reset Code: ${otp}. Expires in 10 minutes. Do not share this code with anyone.`
+        );
+      }
+
+      // Also send to email if no phone on file or as backup delivery
+      if ((!user.phone || !smsResult.sent) && user.email) {
+        await notificationService.sendEmail({
+          to: user.email,
+          subject: 'TallyCloud Password Reset Verification Code',
+          text: `Hi ${user.firstName || 'User'}, your TallyCloud password reset code is ${otp}. It expires in 10 minutes.`,
+          html: notificationService.wrapHtmlEmail(
+            'Password Reset Code',
+            `<p>Hi <strong>${user.firstName || 'there'}</strong>,</p>
+             <p>Use this 6-digit code to reset your TallyCloud password:</p>
+             <div style="font-size:32px; font-weight:700; letter-spacing:8px; text-align:center; padding:18px; background:#f4f9f7; border:1px solid #d6e5e0; border-radius:14px; color:#223d26; margin:18px 0;">${otp}</div>
+             <p style="font-size:13px; color:#5a6e63;">This code expires in 10 minutes. If you did not request a reset, you can safely ignore this message.</p>`
+          ),
+        });
+      }
+
+      return {
+        sent: true,
+        channel: user.phone && smsResult.sent ? 'sms' : 'email',
+        message: 'If an account matches that phone number or email, a 6-digit verification code has been sent.',
+      };
+    });
+  }
+
+  /**
+   * Verify 6-digit OTP and reset password
+   */
+  async resetPasswordWithOtp({ identifier, otp, newPassword }) {
+    if (!identifier || !String(identifier).trim()) {
+      throw new Error('Phone number, email, or username is required');
+    }
+    if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+      throw new Error('Please enter the 6-digit verification code');
+    }
+    if (!newPassword || String(newPassword).length < 6) {
+      throw new Error('New password must be at least 6 characters');
+    }
+
+    return runWithTenant({ bypassTenant: true }, async () => {
+      const orConditions = this._buildIdentifierConditions(identifier);
+      const user = await prisma.user.findFirst({
+        where: { isActive: true, OR: orConditions },
+        select: {
+          id: true,
+          resetOtpHash: true,
+          resetOtpExpires: true,
+        },
+      });
+
+      if (!user || !user.resetOtpHash || !user.resetOtpExpires) {
+        throw new Error('Invalid or expired verification code');
+      }
+
+      if (new Date(user.resetOtpExpires) < new Date()) {
+        throw new Error('Verification code has expired. Please request a new code.');
+      }
+
+      const isValidOtp = await comparePassword(String(otp).trim(), user.resetOtpHash);
+      if (!isValidOtp) {
+        throw new Error('Invalid verification code');
+      }
+
+      const hashedPassword = await hashPassword(String(newPassword));
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          password: hashedPassword,
+          resetOtpHash: null,
+          resetOtpExpires: null,
+        },
+      });
+
+      return true;
+    });
   }
 }
 

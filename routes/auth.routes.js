@@ -7,6 +7,8 @@ const {
   loginLimiter,
   pinVerifyLimiter,
   signupLimiter,
+  otpRequestLimiter,
+  otpVerifyLimiter,
 } = require('../middlewares/rateLimiter');
 const {
   registerBusinessValidator,
@@ -73,6 +75,20 @@ router.post(
   validate,
   authController.login
 );
+
+/**
+ * @route   POST /api/v1/auth/forgot-password
+ * @desc    Request 6-digit SMS/Email OTP for password reset
+ * @access  Public
+ */
+router.post('/forgot-password', otpRequestLimiter, authController.forgotPassword);
+
+/**
+ * @route   POST /api/v1/auth/reset-password
+ * @desc    Verify OTP and reset user password
+ * @access  Public
+ */
+router.post('/reset-password', otpVerifyLimiter, authController.resetPassword);
 
 /**
  * @route   GET /api/v1/auth/profile

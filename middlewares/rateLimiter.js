@@ -53,10 +53,30 @@ const apiLimiter = rateLimit({
   handler: buildHandler('Too many requests from this IP. Please slow down and try again shortly.'),
 });
 
+// Anti-spam protection for password reset OTP requests (protects SMS credits)
+const otpRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: buildHandler('Too many OTP requests. Please wait 15 minutes before requesting another code.'),
+});
+
+// Brute-force protection for 6-digit OTP verification
+const otpVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: buildHandler('Too many invalid OTP attempts. Please wait 15 minutes and request a new code.'),
+});
+
 module.exports = {
   loginLimiter,
   pinVerifyLimiter,
   signupLimiter,
   aiLimiter,
   apiLimiter,
+  otpRequestLimiter,
+  otpVerifyLimiter,
 };

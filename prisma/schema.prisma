@@ -14,10 +14,12 @@ datasource db {
 model User {
   id         String          @id @default(uuid())
   email      String          @unique
-  username   String          @unique
-  password   String
-  pinHash    String?         @map("pin_hash")
-  firstName  String
+  username        String          @unique
+  password        String
+  pinHash         String?         @map("pin_hash")
+  resetOtpHash    String?         @map("reset_otp_hash")
+  resetOtpExpires DateTime?       @map("reset_otp_expires")
+  firstName       String
   lastName   String
   phone      String?
   isActive   Boolean         @default(true)
